@@ -7,6 +7,7 @@ import { useActionId } from "~/lib/action-id.ts";
 import { guarded, formString, type ActionResult } from "~/lib/action-result.ts";
 import { optional } from "~/lib/api.ts";
 import { announceCartChanged } from "~/lib/cart-events.ts";
+import { adoptLinkedCart, useStripCartIdParam } from "~/lib/cart-link.ts";
 import { currentCart, lineCount } from "~/lib/cart-session.ts";
 import { arriving } from "~/lib/dates.ts";
 import { illustrationFor, mediaSrc } from "~/lib/departments.ts";
@@ -16,8 +17,10 @@ import { chargeText, effectiveCharge, tierLabel } from "~/lib/promise.ts";
 import { getProduct, quoteCartDelivery, quoteDeliveryDates, removeLine, selectCartDelivery, setDestination, setLineQuantity } from "~/lib/queries.ts";
 import type { Cart, DeliveryDates, ProductView } from "~/lib/types.ts";
 
-export async function clientLoader() {
-  const cart = await currentCart();
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
+  // `?cartId=` (an agent's continue_url) names the cart to show; one that cannot be shown is an empty cart, never the visitor's own.
+  const linked = await adoptLinkedCart(request);
+  const cart = linked.linked ? linked.cart : await currentCart();
   announceCartChanged(lineCount(cart));
   const products: Record<string, ProductView | null> = {};
   const first = cart?.lines[0];
@@ -228,6 +231,7 @@ function QuoteButton({ cart }: { cart: Cart }) {
 export default function CartPage({ loaderData }: Route.ComponentProps) {
   const { cart, products } = loaderData;
   const schedule = loaderData.schedule ?? null;
+  useStripCartIdParam();
   if (!cart || cart.lines.length === 0) {
     return (
       <section className="page cart-empty" aria-labelledby="cart-h">

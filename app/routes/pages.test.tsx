@@ -10,7 +10,10 @@ import OrderDetail from "./order-detail.tsx";
 import Orders from "./orders.tsx";
 
 vi.mock("~/lib/queries.ts");
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  window.history.replaceState(null, "", "/");
+});
 
 // Route components take loaderData; the stub renders them with it and records submissions to the route action.
 const mount = (component: unknown, loaderData: Record<string, unknown>, opts: { action?: (fd: FormData) => unknown; zip?: string } = {}) => {
@@ -102,6 +105,19 @@ describe("cart page", () => {
   it("shows the empty state", () => {
     mount(CartPage, { cart: null, products: {}, schedule: null });
     expect(screen.getByRole("heading", { name: /Cart is empty/ })).toBeInTheDocument();
+  });
+  it("removes the cartId parameter from the address bar once the cart is shown (history replace, no new entry)", () => {
+    window.history.replaceState(null, "", "/cart?cartId=c1");
+    const before = window.history.length;
+    mount(CartPage, { cart, products, schedule }, { zip: "78701" });
+    expect(window.location.pathname + window.location.search).toBe("/cart");
+    expect(window.history.length).toBe(before);
+  });
+  it("removes the parameter in the empty state too, which is what an unknown or malformed id shows", () => {
+    window.history.replaceState(null, "", "/cart?cartId=-bad%20id");
+    mount(CartPage, { cart: null, products: {}, schedule: null });
+    expect(screen.getByRole("heading", { name: /Cart is empty/ })).toBeInTheDocument();
+    expect(window.location.search).toBe("");
   });
 });
 

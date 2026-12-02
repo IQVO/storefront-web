@@ -71,6 +71,7 @@ Rules from the repo's own guide (`.claude/skills/how-to-test/SKILL.md`): a bundl
 | `journeys.spec.ts` | a declined payment | the shopper stays on checkout with the declined alert |
 | `journeys.spec.ts` | orders, detail with promise and tracker, cancel | the order goes from Placed to Cancelled |
 | `journeys.spec.ts` | department navigation | filters by category id, facets show names not ids, every `/api/*` call starts with `/api/storefront/` |
+| `cart-link.spec.ts` | `?cartId=` on `/cart` and `/checkout` (the BFF's MCP `continue_url`) | opens that cart in a browser that has none, replaces the visitor's own cart, strips the id from the URL, checks out that cart; an unknown, malformed or ordered id shows the empty cart and never the visitor's own |
 | `security.spec.ts` | strict CSP | the header has `default-src 'none'`, a nonce `script-src`, no `unsafe-inline`/`unsafe-eval`, `frame-ancestors 'none'`; seven pages load with no CSP console violation |
 | `security.spec.ts` | department illustrations | served by this origin as `image/svg+xml` |
 | `security.spec.ts` | in-doubt payment | the "Time out" scenario shows "placing your order" and then settles on the confirmation |

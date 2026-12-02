@@ -6,6 +6,7 @@ import { useRenewedActionId } from "~/lib/action-id.ts";
 import { guarded, formString, type ActionResult } from "~/lib/action-result.ts";
 import { optional } from "~/lib/api.ts";
 import { announceCartChanged } from "~/lib/cart-events.ts";
+import { adoptLinkedCart, cartIdSearch, useStripCartIdParam } from "~/lib/cart-link.ts";
 import { currentCart, forgetCartId, lineCount } from "~/lib/cart-session.ts";
 import { outcomeMessage, reviewGroups } from "~/lib/checkout.ts";
 import { arriving } from "~/lib/dates.ts";
@@ -19,7 +20,11 @@ import type { Cart, CheckoutSession, ProductView } from "~/lib/types.ts";
 const SESSION_KEY = "sf.checkoutId";
 const rememberedSession = () => (typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(SESSION_KEY));
 
-export async function clientLoader() {
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
+  // `?cartId=` (an agent's continue_url) names the cart to check out. One that cannot be shown goes to the cart page's
+  // empty state with the same parameter, never to the visitor's own cart.
+  const linked = await adoptLinkedCart(request);
+  if (linked.linked && !linked.cart) throw redirect(`/cart${cartIdSearch(request)}`);
   const shopper = await currentShopper();
   if (!shopper) throw redirect("/account");
   let session: CheckoutSession | null = null;
@@ -27,9 +32,14 @@ export async function clientLoader() {
   if (remembered) {
     session = await optional(getCheckout(remembered));
     if (session && session.state !== "OPEN" && session.state !== "DECLINED") session = null;
+    // A session opened for another cart must not be shown in place of the linked one, now or on the next visit.
+    if (session && linked.linked && session.cartId !== linked.cart?.cartId) {
+      sessionStorage.removeItem(SESSION_KEY);
+      session = null;
+    }
   }
   // The session's cart carries the quote whose promised windows the review shows.
-  const cart: Cart | null = session ? await optional(getCart(session.cartId)) : await currentCart();
+  const cart: Cart | null = session ? await optional(getCart(session.cartId)) : linked.linked ? linked.cart : await currentCart();
   if (!session && (!cart || !cart.checkoutReadiness?.ready)) throw redirect("/cart");
   const products: Record<string, ProductView | null> = {};
   const ids = new Set([...(cart?.lines ?? []), ...(session?.lines ?? [])].map((l) => l.catalogItemId));
@@ -46,7 +56,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
   const intent = formString(form, "intent");
   const actionId = formString(form, "actionId") || undefined;
   if (intent === "open") {
-    const res = await guarded(() => openCheckout(formString(form, "shipToAddressId"), undefined, actionId));
+    const res = await guarded(() => openCheckout(formString(form, "shipToAddressId"), formString(form, "cartId") || undefined, actionId));
     if (res.ok && res.value) sessionStorage.setItem(SESSION_KEY, res.value.sessionId);
     return res;
   }
@@ -72,6 +82,7 @@ export async function clientAction({ request }: Route.ClientActionArgs) {
 
 export default function Checkout({ loaderData }: Route.ComponentProps) {
   const { shopper, session, cart, products } = loaderData;
+  useStripCartIdParam();
   const result = useActionData<ActionResult<CheckoutSession>>();
   const busy = useNavigation().state === "submitting";
   const [scenario, setScenario] = useState<ScenarioId>("approve");
@@ -108,6 +119,7 @@ export default function Checkout({ loaderData }: Route.ComponentProps) {
             ) : (
               <Form method="post" id="address-form" className="stack" onSubmit={() => setChanging(false)}>
                 <input type="hidden" name="intent" value="open" />
+                {cart && <input type="hidden" name="cartId" value={cart.cartId} />}
                 <input type="hidden" name="actionId" value={actionId} />
                 <fieldset className="radio-cards">
                   <legend className="sr-only">Ship to</legend>
