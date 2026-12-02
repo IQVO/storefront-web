@@ -59,6 +59,7 @@ Every POST and PATCH carries `Idempotency-Key` (one random UUID per user action,
 ## Contract rules the web relies on
 
 - **State cookie.** The BFF sets and reads `sf_state` (cart, shopper and last-checkout ids) with `HttpOnly; SameSite=Lax; Path=/api/storefront`. The web forwards it implicitly in the browser and explicitly in SSR loaders (`serverOpts`). It is state, not authentication.
+- **Cart link (MCP hand-off).** storefront-bff's MCP `prepare_checkout` returns `continueUrl` = `STOREFRONT_WEB_URL` + `/checkout?cartId=<id>` (or `/cart?cartId=<id>` while the cart is incomplete). `/cart` and `/checkout` accept `cartId` in the BFF's id format (`^[A-Za-z0-9][A-Za-z0-9._-]*$`, at most 128 characters), load that cart with `GET /carts/{id}`, adopt it and remove the parameter (ADR 0008). A malformed, unknown or no longer open id shows the empty cart, never the visitor's own.
 - **Destination prefix.** The retail network keys delivery quotes by the first 3 characters of the postal code. The web sends `postalPrefixOf(zip)` for `/delivery-date-quotes` (`{postalPrefix}`) and for the cart destination (`{destinationPostalPrefix}`); upstream decoders are strict, so any other field is a 400.
 - **Session-required.** `GET /carts`, `GET /me` and the order calls answer `422 /problems/session-required` without a shopper in the cookie; the web asks only when it holds a shopper marker.
 - **Payment.** `POST /checkout/{id}/confirmations` receives only `tok_approve`, `tok_decline` or `tok_timeout`. The BFF refuses card-shaped tokens with 422.
