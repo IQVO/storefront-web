@@ -70,6 +70,11 @@ describe("checkout action", () => {
     expect(q.openCheckout).toHaveBeenCalledWith("addr-1", undefined, "a");
     expect(sessionStorage.getItem("sf.checkoutId")).toBe("sess-1");
   });
+  it("opens the session for the cart named by the form (the one the page shows), not the BFF cookie's", async () => {
+    vi.mocked(q.openCheckout).mockResolvedValue(session("OPEN"));
+    await run({ intent: "open", shipToAddressId: "addr-1", cartId: "agent-1", actionId: "a" });
+    expect(q.openCheckout).toHaveBeenCalledWith("addr-1", "agent-1", "a");
+  });
   it("posts only the scenario token on confirm and redirects to the confirmation", async () => {
     vi.mocked(q.confirmCheckout).mockResolvedValue(session("COMPLETED"));
     const r = (await run({ intent: "confirm", sessionId: "sess-1", scenario: "approve" })) as Response;
