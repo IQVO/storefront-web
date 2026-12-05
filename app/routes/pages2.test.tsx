@@ -23,6 +23,8 @@ vi.mock("~/lib/cart-session.ts", async (orig) => ({ ...(await orig<typeof cartSe
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
+  window.history.replaceState(null, "", "/");
 });
 
 const err = (status: number, slug = "x") => new ApiError(status, { type: `/problems/${slug}`, title: slug, status });
@@ -39,7 +41,8 @@ const mount = (component: unknown, loaderData: Record<string, unknown>, rootData
   const Stub = createRoutesStub([{ id: "root", path: "/", loader: () => rootData, HydrateFallback: () => null, children: [{ index: true, Component: () => <Component loaderData={loaderData} />, action: () => ({ ok: true }) }] }]);
   return render(<SessionProvider initialDestination={null}><Stub /></SessionProvider>);
 };
-const run = (fn: unknown, args: unknown = {}) => (fn as (a: unknown) => Promise<unknown>)(args);
+const run = (fn: unknown, args: unknown = { request: new Request("http://w.test/x") }) => (fn as (a: unknown) => Promise<unknown>)(args);
+const at = (path: string) => ({ request: new Request(`http://w.test${path}`) });
 
 describe("client loaders", () => {
   it("currentShopper treats session-required as signed out, forgets the marker and rethrows real failures", async () => {
@@ -105,10 +108,89 @@ describe("client loaders", () => {
     vi.mocked(q.getProduct).mockResolvedValue({ title: "Kettle" } as never);
     expect(await run(checkoutLoader)).toMatchObject({ session: { sessionId: "sess-1" }, cart: { cartId: "c1" }, products: { i1: { title: "Kettle" } } });
   });
+
+  describe("cartId query parameter (the MCP continue_url)", () => {
+    it("cart loader opens THAT cart, adopts it and never asks for the visitor's own", async () => {
+      cartSession.rememberCartId("mine");
+      vi.mocked(q.getCart).mockResolvedValue({ ...readyCart, cartId: "agent-1" });
+      vi.mocked(q.getProduct).mockResolvedValue({ title: "Kettle" } as never);
+      vi.mocked(q.quoteDeliveryDates).mockRejectedValue(err(404));
+      expect(await run(cartLoader, at("/cart?cartId=agent-1"))).toMatchObject({ cart: { cartId: "agent-1" }, products: { i1: { title: "Kettle" } } });
+      expect(q.getCart).toHaveBeenCalledExactlyOnceWith("agent-1");
+      expect(cartSession.currentCart).not.toHaveBeenCalled();
+      expect(cartSession.readCartId()).toBe("agent-1");
+    });
+    it.each([
+      ["an unknown cart", "agent-gone", 404],
+      ["a malformed id", "-bad%20id", 0],
+      ["a repeated parameter", "a1&cartId=b2", 0],
+    ])("cart loader shows the empty cart for %s and never falls back to the visitor's own", async (_n, query, status) => {
+      cartSession.rememberCartId("mine");
+      vi.mocked(cartSession.currentCart).mockResolvedValue(readyCart);
+      if (status) vi.mocked(q.getCart).mockRejectedValue(err(status));
+      expect(await run(cartLoader, at(`/cart?cartId=${query}`))).toEqual({ cart: null, products: {}, schedule: null });
+      expect(cartSession.currentCart).not.toHaveBeenCalled();
+      expect(cartSession.readCartId()).toBe("mine");
+    });
+    it("checkout loader checks out THAT cart, adopts it and ignores a remembered session of another cart", async () => {
+      vi.mocked(q.getMe).mockResolvedValue(shopper);
+      sessionStorage.setItem("sf.checkoutId", "sess-other");
+      vi.mocked(q.getCheckout).mockResolvedValue({ sessionId: "sess-other", state: "OPEN", cartId: "c9", lines: [] } as unknown as CheckoutSession);
+      vi.mocked(q.getCart).mockResolvedValue({ ...readyCart, cartId: "agent-1" });
+      vi.mocked(q.getProduct).mockResolvedValue({ title: "Kettle" } as never);
+      expect(await run(checkoutLoader, at("/checkout?cartId=agent-1"))).toMatchObject({ session: null, cart: { cartId: "agent-1" } });
+      expect(q.getCart).toHaveBeenCalledExactlyOnceWith("agent-1");
+      expect(cartSession.currentCart).not.toHaveBeenCalled();
+      expect(cartSession.readCartId()).toBe("agent-1");
+      expect(sessionStorage.getItem("sf.checkoutId")).toBeNull();
+    });
+    it("checkout loader still resumes the remembered session when it belongs to the linked cart", async () => {
+      vi.mocked(q.getMe).mockResolvedValue(shopper);
+      sessionStorage.setItem("sf.checkoutId", "sess-1");
+      vi.mocked(q.getCheckout).mockResolvedValue({ sessionId: "sess-1", state: "OPEN", cartId: "agent-1", lines: [] } as unknown as CheckoutSession);
+      vi.mocked(q.getCart).mockResolvedValue({ ...readyCart, cartId: "agent-1" });
+      vi.mocked(q.getProduct).mockResolvedValue({ title: "Kettle" } as never);
+      expect(await run(checkoutLoader, at("/checkout?cartId=agent-1"))).toMatchObject({ session: { sessionId: "sess-1" }, cart: { cartId: "agent-1" } });
+    });
+    it.each([
+      ["an unknown cart", "agent-gone", 404, "?cartId=agent-gone"],
+      ["a malformed id", "-bad%20id", 0, "?cartId=-bad+id"],
+      ["a repeated parameter", "a1&cartId=b2", 0, "?cartId=a1&cartId=b2"],
+    ])("checkout loader sends %s to the cart page's empty state, carrying the parameter, not to another cart", async (_n, query, status, search) => {
+      cartSession.rememberCartId("mine");
+      vi.mocked(cartSession.currentCart).mockResolvedValue(readyCart);
+      if (status) vi.mocked(q.getCart).mockRejectedValue(err(status));
+      const r = (await run(checkoutLoader, at(`/checkout?cartId=${query}`)).catch((e: unknown) => e)) as Response;
+      expect(r.headers.get("Location")).toBe(`/cart${search}`);
+      expect(cartSession.currentCart).not.toHaveBeenCalled();
+      expect(cartSession.readCartId()).toBe("mine");
+    });
+    it("checkout loader sends a linked cart that is not ready to the cart page, with that cart adopted", async () => {
+      vi.mocked(q.getMe).mockResolvedValue(shopper);
+      vi.mocked(q.getCart).mockResolvedValue({ ...readyCart, cartId: "agent-1", checkoutReadiness: { ready: false, allGroupsSelected: false, noOfferExpired: true } });
+      const r = (await run(checkoutLoader, at("/checkout?cartId=agent-1")).catch((e: unknown) => e)) as Response;
+      expect(r.headers.get("Location")).toBe("/cart");
+      expect(cartSession.readCartId()).toBe("agent-1");
+    });
+    it("checkout loader adopts the linked cart before sending a signed-out visitor to sign in", async () => {
+      vi.mocked(q.getMe).mockRejectedValueOnce(err(422, "session-required"));
+      vi.mocked(q.getCart).mockResolvedValue({ ...readyCart, cartId: "agent-1" });
+      const r = (await run(checkoutLoader, at("/checkout?cartId=agent-1")).catch((e: unknown) => e)) as Response;
+      expect(r.headers.get("Location")).toBe("/account");
+      expect(cartSession.readCartId()).toBe("agent-1");
+    });
+  });
 });
 
 describe("page components", () => {
   const session = { sessionId: "sess-1", state: "OPEN", cartId: "c1", shipToAddressId: "addr-1", lines: [{ lineNo: 1, catalogItemId: "i1", quantity: 2 }], groups: [{ groupNo: 1, offerId: "o1", tier: "STANDARD", lineNos: [1], amountMinor: 0 }], currency: "USD", totalMinor: 5413, quoteExpiresAt: "2030-01-01T10:00:00Z" };
+  it("checkout opens the session for the cart on the page, so a linked cart wins over the BFF cookie's cart, and strips the cartId parameter", async () => {
+    window.history.replaceState(null, "", "/checkout?cartId=c1&x=1");
+    mount(Checkout, { shopper, session: null, cart: readyCart, products: { i1: { title: "Kettle" } } });
+    expect(await screen.findByRole("heading", { name: "Checkout (1 item)" })).toBeInTheDocument();
+    expect(document.querySelector<HTMLInputElement>('#address-form input[name="cartId"]')?.value).toBe("c1");
+    expect(window.location.search).toBe("?x=1");
+  });
   it("checkout asks for a delivery address first as radio cards", async () => {
     mount(Checkout, { shopper, session: null, cart: readyCart, products: { i1: { title: "Kettle" } } });
     expect(await screen.findByRole("heading", { name: "Checkout (1 item)" })).toBeInTheDocument();

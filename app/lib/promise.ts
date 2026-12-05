@@ -1,11 +1,12 @@
 import { promiseDate } from "./dates.ts";
-import type { DeliveryTier, Tier } from "./types.ts";
+import type { DeliveryTier, QuotedOffer, Tier } from "./types.ts";
 
 export const TIER_LABEL: Record<Tier, string> = {
   SAME_DAY: "Same-Day Delivery",
   NEXT_DAY: "Next-Day Delivery",
   TWO_DAY: "Two-Day Delivery",
   STANDARD: "Standard Delivery",
+  CONSOLIDATED: "Consolidated Delivery",
 };
 
 export const tierLabel = (t: string): string => TIER_LABEL[t as Tier] ?? t;
@@ -62,4 +63,28 @@ function sameWindow(a: PromiseOption, b: PromiseOption): boolean {
 export function chargeText(o: Pick<PromiseOption, "chargeMinor" | "currency">, format: (minor: number, currency: string) => string): string | null {
   if (o.chargeMinor === null) return null;
   return o.chargeMinor === 0 ? "FREE" : format(o.chargeMinor, o.currency);
+}
+
+const TIER_SPEED: Record<string, number> = { SAME_DAY: 0, NEXT_DAY: 1, TWO_DAY: 2, STANDARD: 3, CONSOLIDATED: 4 };
+const speedOf = (tier: string): number => TIER_SPEED[tier] ?? Object.keys(TIER_SPEED).length;
+
+/**
+ * The offers worth showing in one shipment group. The network quotes every tier from the one fastest path it
+ * has, so a pricier tier often lands on the very same day as a cheaper one; offering "Next-Day $12.99" next to
+ * "Standard FREE" for one date only misleads. An offer is hidden when another one arrives no later (earliest and
+ * latest day) at no higher charge for this order. A tie on everything keeps the faster tier. An unknown charge
+ * never hides or is hidden (nothing to compare), and the offer already selected is always kept. Order is kept.
+ */
+export function hideDominatedOffers(offers: QuotedOffer[], chargeOf: (tier: string) => number | null, selectedOfferId?: string): QuotedOffer[] {
+  const dominates = (y: QuotedOffer, x: QuotedOffer): boolean => {
+    const cy = chargeOf(y.tier);
+    const cx = chargeOf(x.tier);
+    if (cy === null || cx === null) return false;
+    const early = y.deliverByEarliest.localeCompare(x.deliverByEarliest);
+    const late = y.deliverByLatest.localeCompare(x.deliverByLatest);
+    if (early > 0 || late > 0 || cy > cx) return false;
+    // At least as good everywhere; strictly better somewhere, else the faster tier (then the id) wins the tie.
+    return early < 0 || late < 0 || cy < cx || speedOf(y.tier) - speedOf(x.tier) < 0 || (speedOf(y.tier) === speedOf(x.tier) && y.offerId < x.offerId);
+  };
+  return offers.filter((x) => x.offerId === selectedOfferId || !offers.some((y) => dominates(y, x)));
 }
