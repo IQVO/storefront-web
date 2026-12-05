@@ -77,7 +77,8 @@ The web has no retry, no circuit breaker, no cache and no fallback data: a faile
 | BFF unreachable from an SSR loader (`/`, `/search`, `/products/:id`) | thrown out of the loader | the root error boundary: "Something went wrong" or the problem title, with a link home | no; reload |
 | `GET /categories` fails or 404 | caught in the root and home loaders | the department bar shows "All" | no |
 | Product 404 | `product.tsx` loader | the "Page not found" boundary | no |
-| BFF unreachable through the in-server proxy | `server/proxy.ts` | browser call fails with `503 /problems/upstream-unavailable` (after at most 20 s); the action shows "The store is temporarily unavailable. Please try again shortly." | no |
+| BFF unreachable through the in-server proxy | `server/proxy.ts` | browser call fails with `503 /problems/upstream-unavailable`; the action shows "The store is temporarily unavailable. Please try again shortly." | no |
+| BFF slower than the proxy deadline | `server/proxy.ts` | `504 /problems/gateway-timeout` after 20 s (30 s for `POST /assistant/turns`, whose BFF budget is 25 s); the drawer shows "The assistant took too long to answer…" and keeps the typed text | no |
 | 504 from the BFF (budget expired) | `problemMessage` | "That took too long. Nothing was changed; please try again." | no |
 | `session-required` (422) | `problemMessage`, `cart-session.ts`, `shopper.ts` | "Please sign in or register on the Account page first.", or an anonymous visitor is treated as having no cart and no account | no |
 | `stale-delivery-selection` (409) | cart actions | "Delivery options were just refreshed. Please choose your delivery option again." | no |

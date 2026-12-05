@@ -47,7 +47,7 @@ There is no data store. The Helm chart (`charts/storefront-web`) deploys one Dep
 For every request `server/index.ts` decides, in this order:
 
 1. `GET /healthz` or `/readyz`: `200 ok`, no BFF check.
-2. `/api/storefront` or `/api/storefront/*`: the stub handler when `STOREFRONT_STUB=1` (it answers every path under the prefix, with a 404 problem for unknown ones), otherwise `proxyToBff` (pinned to `BFF_URL`, 20 s timeout, 503 problem+json when unreachable, 400 for a request target that carries its own host).
+2. `/api/storefront` or `/api/storefront/*`: the stub handler when `STOREFRONT_STUB=1` (it answers every path under the prefix, with a 404 problem for unknown ones), otherwise `proxyToBff` (pinned to `BFF_URL`, 20 s timeout (30 s for an assistant turn) answering 504, 503 problem+json when unreachable, 400 for a request target that carries its own host).
 3. A file under `build/client` for GET/HEAD (`serveStatic`: immutable cache for `/assets/*`, Brotli or gzip above 1 KiB).
 4. Everything else: the React Router request listener (`createRequestListener`, `mode: "production"`) which renders the matching route.
 

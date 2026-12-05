@@ -1,3 +1,5 @@
+import { problemMessage } from "~/components/ProblemAlert.tsx";
+import { ApiError } from "./api.ts";
 import { MAX_MESSAGES, MAX_TEXT, type AssistantMessage, type AssistantTurn, type AssistantTurnRequest } from "./assistant-types.ts";
 
 // The assistant transcript lives ONLY in this tab's sessionStorage: the BFF is stateless and gets the
@@ -57,8 +59,17 @@ export function writeTranscript(entries: ChatEntry[]): void {
 
 export const clearTranscript = (): void => store()?.removeItem(TRANSCRIPT_KEY);
 
-/** The shopper's typed text as the BFF accepts it: trimmed and at most 2000 characters. */
-export const cleanText = (text: string): string => Array.from(text.trim()).slice(0, MAX_TEXT).join("");
+/** The shopper's typed text as the BFF accepts it: no NUL character, trimmed, at most 2000 characters. */
+export const cleanText = (text: string): string => Array.from(text.replaceAll("\u0000", "").trim()).slice(0, MAX_TEXT).join("");
+
+export const SLOW_TURN = "The assistant took too long to answer. Nothing was changed; please send your message again.";
+
+/** Shopper-facing text for a failed turn: a timeout (the BFF's or proxy's 504, or the browser's deadline) asks for a retry. */
+export function turnErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 504) return SLOW_TURN;
+  if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) return SLOW_TURN;
+  return problemMessage(error);
+}
 
 const PREFIX = /^[A-Za-z0-9]{3}$/;
 

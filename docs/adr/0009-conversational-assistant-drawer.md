@@ -34,7 +34,11 @@ personal data persisted, strict CSP and the Lighthouse budgets.
   "Thinking…" note while a turn is on its way. A failed turn shows the problem text (`ProblemAlert`) and gives the
   typed text back for a retry with the same key.
 - **Loaded on demand.** The drawer is a `React.lazy` chunk fetched on the button's first hover, focus or click, so
-  the pages' first-load bundles and the ADR 0005 budgets do not carry it.
+  the pages' first-load bundles and the ADR 0005 budgets do not carry it. It renders in place (no portal: importing
+  `react-dom` from the chunk splits it out of the entry chunk and adds a request to every page).
+- **The header keeps its height.** Below 860 px the button is an icon with the same accessible name. With the full
+  label the phone header wrapped onto another row, which pushed the footer below the fold and made the client-rendered
+  `/cart` heading the LCP element (mobile LCP 0.76 s -> 2.5 s in Lighthouse).
 - **Basic mode is visible.** A turn with `source: "deterministic"` (the BFF's fallback when the model is off or
   failing) carries a small "Basic search mode" note.
 - **Stub BFF.** `server/stub-assistant.ts` answers the route deterministically from the stub catalogue and enforces

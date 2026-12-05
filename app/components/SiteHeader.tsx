@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { Form, Link, NavLink, useLocation } from "react-router";
 import type { Category } from "~/lib/types.ts";
 import { CartLink } from "./CartLink.tsx";
-import { PinIcon, SearchIcon } from "./Icons.tsx";
+import { ChatIcon, PinIcon, SearchIcon } from "./Icons.tsx";
 import { useSession } from "./Session.tsx";
 
 /** The "Deliver to" chip: the shopper's destination, or a ZIP form behind a disclosure. */
@@ -74,8 +74,11 @@ function AssistantButton() {
     <>
       <button ref={trigger} type="button" className="nav-item nav-assistant" aria-label="Ask the assistant" aria-haspopup="dialog" aria-expanded={open}
         onPointerEnter={prefetch} onFocus={prefetch} onClick={() => setOpen(true)}>
-        <span className="nav-small">Questions?</span>
-        <span className="nav-strong">Ask the assistant</span>
+        <ChatIcon />
+        <span className="nav-assistant-text">
+          <span className="nav-small">Questions?</span>
+          <span className="nav-strong">Ask the assistant</span>
+        </span>
       </button>
       {open && (
         <Suspense fallback={null}>

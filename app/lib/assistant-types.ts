@@ -5,6 +5,9 @@
 // `make gen-api`, then replace every type below with an alias of
 // components["schemas"]["AssistantTurnRequest" | "AssistantTurn" | ...] from ./api-schema.ts and
 // delete this file's hand-written shapes.
+// Checked field by field against IQVO/storefront-bff PR #73 (apis/openapi.yaml at 95a6498): same names,
+// enums and limits (text 1..2000, not blank, no NUL; reply <= 4000; reason <= 200; products <= 6;
+// proposals <= 4; every object additionalProperties false).
 
 export type AssistantRole = "shopper" | "assistant";
 
@@ -48,6 +51,7 @@ export interface AssistantHandoff {
 /** AssistantTurn: the 200 answer. products <= 6, proposals <= 4. */
 export interface AssistantTurn {
   turnId: string;
+  /** Plain text, at most 4000 characters (cleanText clips it to 2000 when it goes back in the transcript). */
   reply: string;
   products: AssistantProduct[];
   proposals: CartProposal[];

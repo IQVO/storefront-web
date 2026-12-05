@@ -168,6 +168,8 @@ describe("stub BFF POST /assistant/turns (pinned assistant contract, determinist
     ["more than 20 messages", { messages: many }],
     ["an unknown role", { messages: [{ role: "system", text: "hi" }] }],
     ["an empty text", { messages: [{ role: "shopper", text: "" }] }],
+    ["a blank text", { messages: [{ role: "shopper", text: "  \n " }] }],
+    ["a text with a NUL character", { messages: [{ role: "shopper", text: "a\u0000b" }] }],
     ["a text over 2000 characters", { messages: [{ role: "shopper", text: "a".repeat(2001) }] }],
     ["a last message from the assistant", { messages: [{ role: "shopper", text: "hi" }, { role: "assistant", text: "hello" }] }],
     ["a full ZIP as postalPrefix", { messages: [{ role: "shopper", text: "hi" }], postalPrefix: "78701" }],

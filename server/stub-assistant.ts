@@ -37,6 +37,7 @@ function decode(body: Record<string, unknown>): Reply | { messages: Message[]; p
     if (role !== "shopper" && role !== "assistant") return invalid(`messages[${i}].role must be shopper or assistant`);
     const length = Array.from(text ?? "").length;
     if (length < 1 || length > MAX_TEXT) return invalid(`messages[${i}].text must be 1 to ${MAX_TEXT} characters`);
+    if ((text ?? "").trim() === "" || (text ?? "").includes("\u0000")) return invalid(`messages[${i}].text must not be blank or hold a NUL character`);
     messages.push({ role, text: text as string });
   }
   if (messages.at(-1)?.role !== "shopper") return invalid("the last message must be the shopper's");

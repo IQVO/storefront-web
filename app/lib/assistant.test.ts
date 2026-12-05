@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { capTranscript, cleanText, clearTranscript, handoffLink, readTranscript, TRANSCRIPT_KEY, turnRequest, writeTranscript, type ChatEntry } from "./assistant.ts";
+import { ApiError } from "./api.ts";
+import { capTranscript, cleanText, clearTranscript, handoffLink, readTranscript, SLOW_TURN, TRANSCRIPT_KEY, turnErrorMessage, turnRequest, writeTranscript, type ChatEntry } from "./assistant.ts";
 import type { AssistantTurn } from "./assistant-types.ts";
 
 const turn = (handoff?: AssistantTurn["handoff"]): AssistantTurn => ({ turnId: "t", reply: "r", products: [], proposals: [], source: "model", ...(handoff ? { handoff } : {}) });
@@ -48,6 +49,7 @@ describe("assistant transcript", () => {
     expect(turnRequest(entries, null)).not.toHaveProperty("postalPrefix");
     expect(turnRequest([{ role: "shopper", text: "   " }]).messages).toEqual([]);
     expect(cleanText(" a\nb ")).toBe("a\nb");
+    expect(cleanText("a\u0000b")).toBe("ab");
   });
 
   it("links only the two hand-offs the contract names", () => {
@@ -55,5 +57,12 @@ describe("assistant transcript", () => {
     expect(handoffLink(turn({ kind: "checkout", path: "/checkout" }))).toEqual({ to: "/checkout", label: "Go to checkout" });
     expect(handoffLink(turn({ kind: "view_cart", path: "/checkout" }))).toBeNull();
     expect(handoffLink(turn())).toBeNull();
+  });
+
+  it("asks for a retry when the turn timed out (504 or the browser deadline), else shows the problem text", () => {
+    expect(turnErrorMessage(new ApiError(504, null))).toBe(SLOW_TURN);
+    expect(turnErrorMessage(new DOMException("t", "TimeoutError"))).toBe(SLOW_TURN);
+    expect(turnErrorMessage(new ApiError(503, null))).toMatch(/temporarily unavailable/);
+    expect(turnErrorMessage(new Error("x"))).toMatch(/Something went wrong/);
   });
 });

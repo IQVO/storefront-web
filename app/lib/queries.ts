@@ -73,8 +73,11 @@ export const getOrder = (id: string) => call<Order>(`/orders/${seg(id)}`);
 export const cancelOrder = (id: string, reason: string, actionId?: string) =>
   call<Order>(`/orders/${seg(id)}/cancellations`, { method: "POST", body: { reason } satisfies CancelOrderRequest, ...(actionId ? { idempotencyKey: actionId } : {}) });
 
-/** The BFF's turn budget is 25 s (BUDGET_ASSISTANT_TURN_MS); the browser waits a little longer than that. */
-export const ASSISTANT_TIMEOUT_MS = 30_000;
+/**
+ * The BFF's turn budget is 25 s (BUDGET_ASSISTANT_TURN_MS) and the Node proxy gives the turn 30 s
+ * (server/proxy.ts); the browser waits a little longer still, so the proxy's 504 problem arrives first.
+ */
+export const ASSISTANT_TIMEOUT_MS = 32_000;
 /** A safe POST (nothing stored): the BFF ignores the key, the web still sends its per-click one. */
 export const takeAssistantTurn = (body: AssistantTurnRequest, actionId?: string) =>
   call<AssistantTurn>("/assistant/turns", { method: "POST", body, timeoutMs: ASSISTANT_TIMEOUT_MS, ...(actionId ? { idempotencyKey: actionId } : {}) });

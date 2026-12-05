@@ -163,7 +163,7 @@ describe("AssistantDrawer", () => {
     vi.mocked(q.takeAssistantTurn).mockRejectedValueOnce(new ApiError(504, null)).mockResolvedValueOnce(lampTurn());
     mountDrawer();
     await ask("a lamp please");
-    expect(await screen.findByRole("alert")).toHaveTextContent("That took too long");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The assistant took too long to answer. Nothing was changed; please send your message again.");
     const box = screen.getByLabelText("Message the assistant");
     expect(box).toHaveValue("a lamp please");
     expect(screen.queryByText("a lamp please", { selector: ".asst-text" })).toBeNull();

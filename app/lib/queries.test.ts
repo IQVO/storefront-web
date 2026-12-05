@@ -78,6 +78,6 @@ describe("BFF operations hit only /api/storefront with the documented verbs", ()
   it("sends the assistant turn with the per-click key; its deadline outlasts the BFF's 25 s turn budget", async () => {
     await q.takeAssistantTurn({ messages: [{ role: "shopper", text: "hi" }] }, "act-7");
     expect(last().headers["Idempotency-Key"]).toBe("act-7");
-    expect(q.ASSISTANT_TIMEOUT_MS).toBeGreaterThan(25_000);
+    expect(q.ASSISTANT_TIMEOUT_MS).toBeGreaterThan(30_000);
   });
 });

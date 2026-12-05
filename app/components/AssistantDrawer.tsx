@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useActionId } from "~/lib/action-id.ts";
-import { capTranscript, cleanText, clearTranscript, readTranscript, STARTER_PROMPTS, turnRequest, writeTranscript, type ChatEntry } from "~/lib/assistant.ts";
+import { capTranscript, cleanText, clearTranscript, readTranscript, STARTER_PROMPTS, turnErrorMessage, turnRequest, writeTranscript, type ChatEntry } from "~/lib/assistant.ts";
 import { MAX_TEXT } from "~/lib/assistant-types.ts";
 import { takeAssistantTurn } from "~/lib/queries.ts";
 import { TurnExtras } from "./AssistantCards.tsx";
-import { ProblemAlert } from "./ProblemAlert.tsx";
 import { useSession } from "./Session.tsx";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -106,8 +104,9 @@ export default function AssistantDrawer({ onClose }: { onClose: () => void }) {
     input.current?.focus();
   }
 
-  // Portalled to <body> so the fixed drawer never sits inside the header's stacking context.
-  return createPortal(
+  // Rendered in place (no portal: importing react-dom here would split it out of the entry chunk and add a
+  // request to every page's critical path); the fixed layer covers the viewport from the header.
+  return (
     <div className="asst-layer">
       <div className="asst-backdrop" aria-hidden="true" onClick={onClose} />
       <div className="asst-drawer" role="dialog" aria-modal="true" aria-labelledby="asst-title" ref={dialog} onKeyDown={(e) => trapTab(e, dialog.current)}>
@@ -135,7 +134,7 @@ export default function AssistantDrawer({ onClose }: { onClose: () => void }) {
           <div ref={end} />
         </div>
         <form className="asst-form" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-          <ProblemAlert error={error} />
+          {error !== null && <p className="alert" role="alert">{turnErrorMessage(error)}</p>}
           <label htmlFor="asst-input" className="asst-label">Message the assistant</label>
           <div className="asst-compose">
             <textarea id="asst-input" ref={input} rows={2} maxLength={MAX_TEXT} value={text} disabled={pending !== null}
@@ -145,7 +144,6 @@ export default function AssistantDrawer({ onClose }: { onClose: () => void }) {
           <p className="muted small">Suggestions only: your cart changes when you click a button. Do not share personal details.</p>
         </form>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
 }
