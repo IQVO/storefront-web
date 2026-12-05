@@ -62,6 +62,22 @@ describe("cart page", () => {
     expect(screen.getByText("$54.13")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Proceed to checkout" })).toHaveAttribute("href", "/checkout");
   });
+  it("offers one option when every tier lands on the same day, the cheapest, and keeps a selected one visible", () => {
+    const sameDay = (tier: "NEXT_DAY" | "TWO_DAY" | "STANDARD", id: string) => ({ offerId: id, groupNo: 1, tier, deliverByEarliest: "2026-12-06", deliverByLatest: "2026-12-06", expiresAt: "2030-01-01T00:00:00Z" });
+    const all = [sameDay("NEXT_DAY", "o-nxt"), sameDay("TWO_DAY", "o-two"), sameDay("STANDARD", "o-std")];
+    const sched: DeliveryDates = { postalPrefix: "787", unavailable: [], tiers: [
+      { tier: "NEXT_DAY", deliverByEarliest: "x", deliverByLatest: "x", charge: { amountMinor: 1299, currency: "USD" } },
+      { tier: "TWO_DAY", deliverByEarliest: "x", deliverByLatest: "x", charge: { amountMinor: 799, currency: "USD" } },
+      { tier: "STANDARD", deliverByEarliest: "x", deliverByLatest: "x", charge: { amountMinor: 599, currency: "USD" }, freeOver: { amountMinor: 3500, currency: "USD" } },
+    ] };
+    const quoted: Cart = { ...cart, selections: [], deliveryQuote: { groups: [{ groupNo: 1, lineNos: [1], offers: all }], unavailableTiers: [], quotedAt: "2030-01-01T00:00:00Z" } };
+    const { unmount } = mount(CartPage, { cart: quoted, products, schedule: sched }, { zip: "78701" });
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(screen.getByRole("radio", { name: /Standard Delivery · FREE/ })).toBeInTheDocument();
+    unmount();
+    mount(CartPage, { cart: { ...quoted, selections: [{ groupNo: 1, offerId: "o-nxt" }] }, products, schedule: sched }, { zip: "78701" });
+    expect(screen.getByRole("radio", { name: /Next-Day Delivery · \$12\.99/ })).toBeChecked();
+  });
   it("selects a delivery option, changes quantity and deletes a line through the cart action", async () => {
     const seen: Record<string, string>[] = [];
     mount(CartPage, { cart, products, schedule }, { zip: "78701", action: (fd) => (seen.push(Object.fromEntries(fd) as Record<string, string>), { ok: true }) });
