@@ -13,7 +13,7 @@ import { arriving } from "~/lib/dates.ts";
 import { illustrationFor, mediaSrc } from "~/lib/departments.ts";
 import { postalPrefixOf } from "~/lib/destination.ts";
 import { formatMinor } from "~/lib/money.ts";
-import { chargeText, effectiveCharge, tierLabel } from "~/lib/promise.ts";
+import { chargeText, effectiveCharge, hideDominatedOffers, tierLabel } from "~/lib/promise.ts";
 import { getProduct, quoteCartDelivery, quoteDeliveryDates, removeLine, selectCartDelivery, setDestination, setLineQuantity } from "~/lib/queries.ts";
 import type { Cart, DeliveryDates, ProductView } from "~/lib/types.ts";
 
@@ -162,12 +162,14 @@ function GroupOptions({ cart, groupNo, total, offers, selected, schedule, disabl
   const pick = useCartAction(cart);
   const itemsMinor = cart.estimate?.itemsMinor ?? 0;
   const currency = cart.estimate?.currency ?? "USD";
+  // The network quotes every tier from one fastest path: hide an option another one beats or matches on day and price.
+  const shown = hideDominatedOffers(offers, (tier) => { const t = schedule?.tiers.find((x) => x.tier === tier); return t ? effectiveCharge(t, itemsMinor) : null; }, selected);
   return (
     // Native radios (re-mounted per cart version): the choice shows at once while it is saved and the cart reloads.
     <fieldset className="delivery-group" key={`${cart.cartId}-${cart.version}`} disabled={disabled}>
       <legend>{total > 1 ? `Shipment ${groupNo} of ${total}` : "Choose your delivery option"}</legend>
       <div className="radio-cards">
-        {offers.map((o) => {
+        {shown.map((o) => {
           const t = schedule?.tiers.find((x) => x.tier === o.tier);
           const charge = t ? chargeText({ chargeMinor: effectiveCharge(t, itemsMinor), currency: t.charge?.currency ?? currency }, formatMinor) : null;
           return (
