@@ -3,7 +3,9 @@
 [![CI](https://github.com/IQVO/storefront-web/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/IQVO/storefront-web/actions/workflows/ci.yml?query=branch%3Adevelop) [![Node](https://img.shields.io/badge/node-22.18-339933?logo=nodedotjs&logoColor=white)](https://github.com/IQVO/storefront-web/blob/develop/package.json) [![docs](https://img.shields.io/badge/docs-iqvo.github.io-blue)](https://iqvo.github.io/storefront-web/)
 
 The React server-side-rendered storefront of the retail-network storefront domain: home, search and category,
-product page, cart, checkout, confirmation, orders, order detail with tracking, and order cancellation.
+product page, cart, checkout, confirmation, orders, order detail with tracking, order cancellation, and a
+shopping-assistant chat drawer (ADR 0009) that finds products, answers delivery and cart questions and proposes cart
+changes the shopper confirms with a click.
 
 It talks to **one** backend, the [storefront-bff](https://github.com/IQVO/storefront-bff), through the relative base
 `/api/storefront`. It stores no personal data, never sees a card number (payment fields are simulated and post only a
@@ -15,7 +17,7 @@ This project is a domain-driven design study. It is not associated with, endorse
 
 ## Documentation
 
-The documentation site is published at <https://iqvo.github.io/storefront-web/> (source in `docs/`, built by the `Docs` workflow). Decisions live in [`docs/adr/`](docs/adr) (7 ADRs, indexed on the site).
+The documentation site is published at <https://iqvo.github.io/storefront-web/> (source in `docs/`, built by the `Docs` workflow). Decisions live in [`docs/adr/`](docs/adr) (9 ADRs, indexed on the site).
 
 | Page | What it covers |
 |---|---|
@@ -27,7 +29,7 @@ The documentation site is published at <https://iqvo.github.io/storefront-web/> 
 | [Troubleshooting](https://iqvo.github.io/storefront-web/docs/operations/troubleshooting) | symptom, cause, check, fix for the server, shopper flows and CI sensors |
 | [Testing](https://iqvo.github.io/storefront-web/docs/development/testing) | vitest, stub BFF, Playwright journeys, bundle sensor, Lighthouse budgets, CI jobs |
 | [Integration](https://iqvo.github.io/storefront-web/docs/ecosystem/integration) | the storefront-bff routes it calls and how each failure surfaces |
-| [ADR index](https://iqvo.github.io/storefront-web/docs/adr) | the seven architecture decision records |
+| [ADR index](https://iqvo.github.io/storefront-web/docs/adr) | the nine architecture decision records |
 
 The storefront section of warehouse-docs places this app in the wider model:
 <https://iqvo.github.io/warehouse-docs/storefront/>.
