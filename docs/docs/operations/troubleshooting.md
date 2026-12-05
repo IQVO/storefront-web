@@ -84,6 +84,12 @@ Each entry is a symptom, the cause in code, how to check it and the fix. The dep
 - **Cause**: `409 /problems/stale-delivery-selection`: the quote changed between display and selection.
 - **Fix**: choose again in the cart; the quote is re-requested.
 
+### The cart offers fewer delivery options than the BFF quoted (often just one)
+
+- **Cause**: by design. The network quotes every tier from its one fastest path, so a pricier tier can land on the same day as a cheaper one. `hideDominatedOffers` (`app/lib/promise.ts`) hides an option when another one arrives no later (earliest and latest day) at no higher charge for this cart (`effectiveCharge`, free-over included); on a full tie the faster tier stays. The option already selected is never hidden, and an unknown charge hides nothing.
+- **Check**: `POST /carts/{id}/delivery-quotes` still lists every offer; only the radio cards are filtered. Compare the offers' days and the tiers' charges.
+- **Fix**: none needed. To offer genuinely different dates the network needs different promises per tier (delivery-promise ranks every tier by earliest window, so a slower lane alone does not change them).
+
 ### "This item cannot be delivered to ZIP `<zip>` yet."
 
 - **Cause**: the delivery network serves only some 3-character postal prefixes. The web sends `postalPrefixOf(zip)` (`app/lib/destination.ts`), never the full ZIP, and the BFF answers `unavailable: DESTINATION_NOT_SERVED` (`app/components/DeliveryPromise.tsx`). In the stub only prefixes 786 and 787 are served.
