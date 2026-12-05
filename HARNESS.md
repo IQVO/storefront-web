@@ -26,7 +26,7 @@ Spectral) do not apply here.
 | CI `helm-lint` | `ct lint` + `helm lint` with every `ci/` values file of `charts/storefront-web` | PR | yes |
 | CI `chart-tests` | every `charts/storefront-web/tests` script; a test printing SKIP fails | PR, push | yes |
 | CI `guide-lint` | `guide_lint.py` (guides: skills load, references resolve, budget), `repo_lint.py` (workflow/dependabot/chart config), hook, red-issue and repo-lint unit tests | PR, push | yes |
-| `codeql.yml`, `docs.yml`, `ai-review.yml` | code scanning, docs site build, advisory AI review | see each workflow | per workflow |
+| `codeql.yml`, `docs.yml` | code scanning, docs site build | see each workflow | per workflow |
 
 Local equivalents: `make check` (lint typecheck test build check-api), `make check-all` (lint typecheck coverage
 bundle-check e2e), `make lighthouse`, `make guide-lint`, `make harness-test`.
