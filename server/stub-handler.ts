@@ -1,9 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { cartRoutes, productRoutes, problem, readBody, readState, stateCookie, type Ctx } from "./stub.ts";
+import { assistantRoutes } from "./stub-assistant.ts";
 import { accountRoutes, checkoutRoutes, orderRoutes } from "./stub-commerce.ts";
 import { newStore } from "./stub-state.ts";
 
 const BASE = "/api/storefront";
+/** Safe POSTs (OptionalIdempotencyKey): nothing is stored, so a key is neither required nor checked. */
+const SAFE_POSTS = new Set(["/assistant/turns"]);
 
 /** The origin the browser used, so stub media URLs are absolute on this host like live product content. */
 function originOf(req: IncomingMessage): string {
@@ -21,9 +24,9 @@ export function createStubHandler(): (req: IncomingMessage, res: ServerResponse)
     const state = readState(req);
     const ctx: Ctx = { store, method: req.method ?? "GET", path, url, origin: originOf(req), body: await readBody(req), state, setState: {} };
     const key = req.headers["idempotency-key"];
-    const keyed = ctx.method === "POST" || ctx.method === "PATCH";
+    const keyed = (ctx.method === "POST" || ctx.method === "PATCH") && !SAFE_POSTS.has(path);
     const keyProblem = !keyed ? null : typeof key !== "string" || key === "" ? problem(400, "idempotency-key-required", "Idempotency-Key header is required") : /^[\x20-\x7e]{1,128}$/.test(key) ? null : problem(400, "idempotency-key-invalid", "Idempotency-Key must be 1-128 printable ASCII characters");
-    const reply = keyProblem ?? productRoutes(ctx) ?? cartRoutes(ctx) ?? checkoutRoutes(ctx) ?? orderRoutes(ctx) ?? accountRoutes(ctx) ?? problem(404, "resource-not-found", "Resource not found");
+    const reply = keyProblem ?? productRoutes(ctx) ?? cartRoutes(ctx) ?? checkoutRoutes(ctx) ?? orderRoutes(ctx) ?? accountRoutes(ctx) ?? assistantRoutes(ctx) ?? problem(404, "resource-not-found", "Resource not found");
     const headers: Record<string, string | string[]> = { "Content-Type": reply.type ?? "application/json", "Cache-Control": "no-store" };
     if (Object.keys(ctx.setState).length > 0) headers["Set-Cookie"] = stateCookie({ ...state, ...ctx.setState });
     res.writeHead(reply.status, headers);
