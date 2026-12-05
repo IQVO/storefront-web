@@ -1,4 +1,5 @@
 import { call, query, seg, type CallOptions } from "./api.ts";
+import type { AssistantTurn, AssistantTurnRequest } from "./assistant-types.ts";
 import type {
   CancelOrderRequest,
   Cart,
@@ -71,6 +72,12 @@ export const listOrders = (cursor?: string) => call<OrderList>(`/orders${query({
 export const getOrder = (id: string) => call<Order>(`/orders/${seg(id)}`);
 export const cancelOrder = (id: string, reason: string, actionId?: string) =>
   call<Order>(`/orders/${seg(id)}/cancellations`, { method: "POST", body: { reason } satisfies CancelOrderRequest, ...(actionId ? { idempotencyKey: actionId } : {}) });
+
+/** The BFF's turn budget is 25 s (BUDGET_ASSISTANT_TURN_MS); the browser waits a little longer than that. */
+export const ASSISTANT_TIMEOUT_MS = 30_000;
+/** A safe POST (nothing stored): the BFF ignores the key, the web still sends its per-click one. */
+export const takeAssistantTurn = (body: AssistantTurnRequest, actionId?: string) =>
+  call<AssistantTurn>("/assistant/turns", { method: "POST", body, timeoutMs: ASSISTANT_TIMEOUT_MS, ...(actionId ? { idempotencyKey: actionId } : {}) });
 
 export const createSession = (email: string) =>
   call<Shopper>("/sessions", { method: "POST", body: { email } satisfies CreateSessionRequest });
