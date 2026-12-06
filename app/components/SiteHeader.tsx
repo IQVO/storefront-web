@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { Form, Link, NavLink, useLocation } from "react-router";
 import type { Category } from "~/lib/types.ts";
 import { CartLink } from "./CartLink.tsx";
-import { PinIcon, SearchIcon } from "./Icons.tsx";
+import { ChatIcon, PinIcon, SearchIcon } from "./Icons.tsx";
 import { useSession } from "./Session.tsx";
 
 /** The "Deliver to" chip: the shopper's destination, or a ZIP form behind a disclosure. */
@@ -58,6 +58,37 @@ function SearchBar({ depts }: { depts: Category[] }) {
   );
 }
 
+/** The assistant's header button; the drawer's code is fetched on first hover/focus/click, never with the page. */
+const loadDrawer = () => import("./AssistantDrawer.tsx");
+const AssistantDrawer = lazy(loadDrawer);
+
+function AssistantButton() {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+    trigger.current?.focus();
+  }, []);
+  const prefetch = () => void loadDrawer().catch(() => undefined);
+  return (
+    <>
+      <button ref={trigger} type="button" className="nav-item nav-assistant" aria-label="Ask the assistant" aria-haspopup="dialog" aria-expanded={open}
+        onPointerEnter={prefetch} onFocus={prefetch} onClick={() => setOpen(true)}>
+        <ChatIcon />
+        <span className="nav-assistant-text">
+          <span className="nav-small">Questions?</span>
+          <span className="nav-strong">Ask the assistant</span>
+        </span>
+      </button>
+      {open && (
+        <Suspense fallback={null}>
+          <AssistantDrawer onClose={close} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 export function SiteHeader({ depts }: { depts: Category[] }) {
   const { shopper } = useSession();
   const greeting = shopper ? `Hello, ${shopper.savedAddresses[0]?.name.split(" ")[0] ?? "shopper"}` : "Hello, sign in";
@@ -68,6 +99,7 @@ export function SiteHeader({ depts }: { depts: Category[] }) {
         <DeliverTo />
         <SearchBar depts={depts} />
         <nav aria-label="Primary" className="nav-links">
+          <AssistantButton />
           <Link to="/account" className="nav-item">
             <span className="nav-small">{greeting}</span>
             <span className="nav-strong">Account</span>

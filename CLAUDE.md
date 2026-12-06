@@ -6,7 +6,9 @@ a TypeScript app, not a Go service: React 19 + Vite, React Router framework
 mode with SSR on a Node server (ADR 0001; `react-router` 8 in `package.json`),
 vitest + Testing Library, Playwright and Lighthouse CI. Pages: home, search
 and category, product, cart, checkout, confirmation, orders, order detail with
-tracking, cancellation. It talks to exactly ONE backend, storefront-bff,
+tracking, cancellation, plus a lazy-loaded shopping-assistant drawer opened from
+the header (ADR 0009; BFF `POST /assistant/turns`, proposals only act on the
+shopper's click, transcript in sessionStorage). It talks to exactly ONE backend, storefront-bff,
 through the relative base `/api/storefront`. It stores no personal data,
 never sees a card number and invents no ids. It ships one image (root
 `Dockerfile`, the Node SSR server + static assets + the `/api/storefront`

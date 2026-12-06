@@ -33,11 +33,19 @@ function stateCookie(state: State): string {
   return `sf_state=${encodeURIComponent(v.toString())}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=2592000`;
 }
 
+/** Marks a body that was not a JSON object (a symbol key: invisible to Object.keys, so lenient routes see {}). */
+const MALFORMED: unique symbol = Symbol("malformed-body");
+const malformed = (): Record<string, unknown> => ({ [MALFORMED]: true }) as unknown as Record<string, unknown>;
+const isMalformed = (body: Record<string, unknown>): boolean => MALFORMED in body;
+
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
   if (chunks.length === 0) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>; } catch { return {}; }
+  try {
+    const v: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : malformed();
+  } catch { return malformed(); }
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -203,5 +211,5 @@ function cartRoutes(ctx: Ctx): Reply | null {
   return null;
 }
 
-export { readState, stateCookie, readBody, problem, ok, str, looksLikeCard, productRoutes, cartRoutes };
+export { readState, stateCookie, readBody, isMalformed, unknownField, problem, ok, str, looksLikeCard, productRoutes, cartRoutes };
 export type { Ctx, Reply, State };

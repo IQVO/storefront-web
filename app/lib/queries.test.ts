@@ -39,6 +39,7 @@ describe("BFF operations hit only /api/storefront with the documented verbs", ()
     ["registerShopper", () => q.registerShopper({ email: "a@example.test" }), "POST", "/api/storefront/shoppers", { email: "a@example.test" }],
     ["getMe", () => q.getMe(), "GET", "/api/storefront/me"],
     ["addMyAddress", () => q.addMyAddress({ line1: "x" }), "POST", "/api/storefront/me/addresses", { line1: "x" }],
+    ["takeAssistantTurn", () => q.takeAssistantTurn({ messages: [{ role: "shopper", text: "hi" }], postalPrefix: "787" }), "POST", "/api/storefront/assistant/turns", { messages: [{ role: "shopper", text: "hi" }], postalPrefix: "787" }],
   ];
   it.each(cases)("%s", async (_n, run, method, url, body) => {
     await run();
@@ -72,5 +73,11 @@ describe("BFF operations hit only /api/storefront with the documented verbs", ()
     await q.openCheckout("addr-1", "c9", "act-1");
     expect(JSON.parse(last().body ?? "{}")).toEqual({ shipToAddressId: "addr-1", cartId: "c9" });
     expect(last().headers["Idempotency-Key"]).toBe("act-1");
+  });
+
+  it("sends the assistant turn with the per-click key; its deadline outlasts the BFF's 25 s turn budget", async () => {
+    await q.takeAssistantTurn({ messages: [{ role: "shopper", text: "hi" }] }, "act-7");
+    expect(last().headers["Idempotency-Key"]).toBe("act-7");
+    expect(q.ASSISTANT_TIMEOUT_MS).toBeGreaterThan(30_000);
   });
 });

@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { proxyToBff } from "./proxy.ts";
+import { ASSISTANT_TURN_TIMEOUT_MS, UPSTREAM_TIMEOUT_MS, proxyToBff, upstreamTimeoutMs } from "./proxy.ts";
 
 // A recorder BFF: captures what the proxy actually sent upstream and echoes a body back.
 let bff: Server;
@@ -85,5 +85,39 @@ describe("proxyToBff", () => {
     expect(r.headers.get("content-type")).toBe("application/problem+json");
     expect(await r.json()).toMatchObject({ type: "/problems/upstream-unavailable", status: 503 });
     await new Promise<void>((resolve) => dead.close(() => resolve()));
+  });
+
+  it("gives POST /api/storefront/assistant/turns 30 s and every other call 20 s", () => {
+    expect(UPSTREAM_TIMEOUT_MS).toBe(20_000);
+    expect(ASSISTANT_TURN_TIMEOUT_MS).toBe(30_000);
+    expect(ASSISTANT_TURN_TIMEOUT_MS).toBeGreaterThan(25_000); // the BFF's BUDGET_ASSISTANT_TURN_MS
+    expect(upstreamTimeoutMs("POST", "/api/storefront/assistant/turns")).toBe(30_000);
+    expect(upstreamTimeoutMs("GET", "/api/storefront/assistant/turns")).toBe(20_000);
+    expect(upstreamTimeoutMs("POST", "/api/storefront/carts")).toBe(20_000);
+    expect(upstreamTimeoutMs("POST", "/api/storefront/assistant/turns/x")).toBe(20_000);
+  });
+
+  it("waits the longer deadline only for an assistant turn and answers 504 gateway-timeout when a deadline passes", async () => {
+    const slow = createServer((_r, s) => {
+      setTimeout(() => {
+        s.writeHead(200, { "Content-Type": "application/json" });
+        s.end('{"slow":true}');
+      }, 300);
+    });
+    await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve));
+    const slowBase = `http://127.0.0.1:${(slow.address() as AddressInfo).port}`;
+    const front = createServer((req, res) => proxyToBff(slowBase, req, res, { defaultMs: 100, assistantTurnMs: 2_000 }));
+    await new Promise<void>((resolve) => front.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${(front.address() as AddressInfo).port}`;
+    const turn = await fetch(`${base}/api/storefront/assistant/turns`, { method: "POST", body: "{}" });
+    expect(turn.status).toBe(200);
+    expect(await turn.json()).toEqual({ slow: true });
+    const other = await fetch(`${base}/api/storefront/carts`, { method: "POST", body: "{}" });
+    expect(other.status).toBe(504);
+    expect(other.headers.get("content-type")).toBe("application/problem+json");
+    expect(await other.json()).toMatchObject({ type: "/problems/gateway-timeout", status: 504 });
+    await new Promise<void>((resolve) => front.close(() => resolve()));
+    slow.closeAllConnections();
+    await new Promise<void>((resolve) => slow.close(() => resolve()));
   });
 });
