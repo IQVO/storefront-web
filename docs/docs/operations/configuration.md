@@ -57,7 +57,7 @@ Notes:
 | `securityContext` | `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, drop `ALL` | the Deployment mounts a 16 Mi `emptyDir` at `/tmp` |
 | `serviceAccount.create`, `podAnnotations`, `podLabels`, `imagePullSecrets`, `nameOverride`, `fullnameOverride`, `nodeSelector`, `tolerations`, `affinity` | empty / `true` | standard |
 
-The chart renders no Ingress or HTTPRoute; the web gateway routes `/` to this Service and `/api/storefront` to the BFF. See the [Runbook](./runbook.md).
+The chart renders no Ingress or HTTPRoute; the web gateway sends the whole storefront host to this Service, and the in-server proxy forwards `/api/storefront` to the BFF at `BFF_URL`. See the [Runbook](./runbook.md).
 
 ## Fixed behaviour you cannot configure
 

@@ -14,7 +14,7 @@ storefront-web has **one upstream, the storefront-bff**, and no downstream consu
 | Edge | Direction | Protocol | Contract | Present? |
 |---|---|---|---|---|
 | storefront-bff | web calls it | HTTP/JSON under `/api/storefront`, errors as RFC 9457 `application/problem+json` | the BFF's `apis/openapi.yaml` ([reference](https://iqvo.github.io/warehouse-docs/storefront/api-reference/rest/storefront-bff/storefront-bff-api)) | yes, the only one |
-| Web gateway | calls the web | HTTP; routes `/` to this Service and `/api/storefront` to the BFF | not in this repo | yes in a cluster; the in-server proxy covers direct access |
+| Web gateway | calls the web | HTTP; the storefront host sends every path, `/api/storefront` included, to this Service and appends `X-Forwarded-For`; the in-server proxy reaches the BFF pod to pod (warehouse-infra `web-gateway.conf.tftpl`) | not in this repo | yes in a cluster |
 | Shopper's browser | calls the web | HTTP; HTML, JS, CSS, SVG, `/api/storefront` | n/a | yes |
 | Kubernetes probes | call the web | `GET /healthz`, `GET /readyz` | `server/index.ts` | yes |
 | Any storefront or retail-network service (product-discovery, shopping-cart, checkout, customer-ordering, delivery-promise, pricing, payment provider) | none | none | none | **absent by design**; they are reached only through the BFF |

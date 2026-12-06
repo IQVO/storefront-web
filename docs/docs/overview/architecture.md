@@ -14,7 +14,7 @@ storefront-web is a **single Node process** that serves a React Router 7 applica
 ```mermaid
 flowchart LR
   Browser["Shopper's browser<br/>hydrated React app"]
-  GW["Web gateway<br/>routes / and /api/storefront"]
+  GW["Web gateway<br/>storefront host"]
   subgraph Web["storefront-web (one Node process, port 3000)"]
     Static["static assets<br/>build/client"]
     SSR["React Router SSR<br/>loaders + CSP nonce"]
@@ -26,9 +26,9 @@ flowchart LR
   Browser -->|"fetch /api/storefront<br/>sf_state cookie"| GW
   GW -->|"/"| Static
   GW -->|"/"| SSR
-  GW -->|"/api/storefront"| BFF
+  GW -->|"/api/storefront"| Proxy
   SSR -->|"loaders: BFF_URL + cookie"| BFF
-  Proxy -.->|"direct access only"| BFF
+  Proxy -->|"BFF_URL, one X-Forwarded-For"| BFF
 ```
 
 Source: `server/index.ts` (listener, routing order, probes), `server/proxy.ts`, `server/static.ts`, `app/entry.server.tsx`, `app/lib/api.server.ts`, `app/lib/api.ts`.
@@ -38,7 +38,7 @@ Source: `server/index.ts` (listener, routing order, probes), `server/proxy.ts`, 
 | `server/index.ts` (`node server/index.ts`) | the only binary: probes, `/api/storefront` proxy or stub, static files, SSR | `PORT`, default 3000 | none (stateless) |
 | Browser bundle (`build/client`) | hydrates the pages, runs client loaders and actions, talks only to `/api/storefront` | n/a | `localStorage`, `sessionStorage`, cookies (opaque ids only) |
 | storefront-bff | the only backend; composes the storefront and retail-network services | `BFF_URL` | owned elsewhere |
-| Web gateway | exposure: `/` to this Service, `/api/storefront` to the BFF | n/a | outside this repo |
+| Web gateway | exposure: the storefront host (every path) to this Service; the BFF is reached pod to pod | n/a | outside this repo |
 
 There is no data store. The Helm chart (`charts/storefront-web`) deploys one Deployment, one Service (80 to 3000) and a ConfigMap.
 

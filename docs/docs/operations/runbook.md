@@ -29,7 +29,7 @@ Graceful shutdown: `SIGTERM`/`SIGINT` close the listener and exit once connectio
 | Dependency | Used for | Source |
 |---|---|---|
 | storefront-bff (REST) | every SSR loader call and the in-server `/api/storefront` proxy; the **only** backend | chart value `config.bffUrl` (in-cluster e.g. `http://storefront-bff.warehouse-systems.svc.cluster.local:8080`) |
-| Web gateway | exposure: `/` to this Service, `/api/storefront` to the BFF | outside this chart |
+| Web gateway | exposure: the storefront host (every path) to this Service; the BFF is reached pod to pod at `BFF_URL` | outside this chart |
 
 There is no other dependency. `BFF_URL` is read on the Node server only (`app/lib/api.server.ts`); it never reaches the client bundle, which the `no-network-url-in-bundle` CI job proves.
 
