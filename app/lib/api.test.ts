@@ -40,6 +40,19 @@ describe("api", () => {
     expect(await call("/x", { fetchImpl: empty })).toBeNull();
   });
 
+  it("carries a whole-second Retry-After (>= 1) on the ApiError, else null", async () => {
+    const limited = (retry?: string) => vi.fn().mockResolvedValue(new Response(JSON.stringify({ type: "/problems/rate-limited", title: "Too many", status: 429 }), { status: 429, headers: retry ? { "Retry-After": retry } : {} }));
+    const err = (await call("/assistant/turns", { method: "POST", fetchImpl: limited("7") }).catch((e: unknown) => e)) as ApiError;
+    expect(err.status).toBe(429);
+    expect(err.slug).toBe("rate-limited");
+    expect(err.retryAfterSeconds).toBe(7);
+    for (const bad of [undefined, "0", "-3", "1.5", "soon", "Wed, 21 Oct 2026 07:28:00 GMT"]) {
+      const e = (await call("/x", { fetchImpl: limited(bad) }).catch((x: unknown) => x)) as ApiError;
+      expect(e.retryAfterSeconds).toBeNull();
+    }
+    expect(new ApiError(500, null).retryAfterSeconds).toBeNull();
+  });
+
   it("encodes path segments and drops empty query values", () => {
     expect(seg("a/b:c")).toBe("a%2Fb%3Ac");
     expect(query({ q: "red pen", limit: 24, after: undefined, x: "", inStock: false })).toBe("?q=red+pen&limit=24&inStock=false");

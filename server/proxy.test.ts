@@ -17,7 +17,7 @@ beforeAll(async () => {
     const chunks: Buffer[] = [];
     r.on("data", (c) => chunks.push(c as Buffer));
     r.on("end", () => {
-      seen.push({ method: r.method ?? "", url: r.url ?? "", host: r.headers["host"] ?? "", body: Buffer.concat(chunks).toString(), xff: r.headers["x-forwarded-for"], forwarded: r.headers["forwarded"] });
+      seen.push({ method: r.method ?? "", url: r.url ?? "", host: r.headers["host"] ?? "", body: Buffer.concat(chunks).toString(), xff: r.headers["x-forwarded-for"]?.toString(), forwarded: r.headers["forwarded"] });
       s.writeHead(200, { "Content-Type": "application/json" });
       s.end('{"ok":true}');
     });

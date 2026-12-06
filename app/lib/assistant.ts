@@ -1,17 +1,33 @@
 import { problemMessage } from "~/components/ProblemAlert.tsx";
 import { ApiError } from "./api.ts";
-import { MAX_MESSAGES, MAX_TEXT, type AssistantMessage, type AssistantTurn, type AssistantTurnRequest } from "./assistant-types.ts";
+import { MAX_MESSAGES, MAX_TEXT, type AssistantFeedbackReason, type AssistantMessage, type AssistantRating, type AssistantTurn, type AssistantTurnRequest } from "./assistant-types.ts";
 
 // The assistant transcript lives ONLY in this tab's sessionStorage: the BFF is stateless and gets the
 // whole transcript on every turn. Never localStorage: the shopper's own words may hold personal text,
 // and sessionStorage ends with the tab (ADR 0009).
+
+/** The rating the shopper sent for one reply: one per turn, kept so the buttons stay disabled after a reload. */
+export interface SentFeedback {
+  rating: AssistantRating;
+  reason?: AssistantFeedbackReason;
+}
 
 /** One entry of the conversation shown in the drawer; an assistant entry keeps the turn it came from. */
 export interface ChatEntry {
   role: AssistantMessage["role"];
   text: string;
   turn?: AssistantTurn;
+  feedback?: SentFeedback;
 }
+
+/** The reasons the contract allows (no free text, BFF ADR 0011), with the chip labels the drawer shows. */
+export const FEEDBACK_REASONS: readonly { value: AssistantFeedbackReason; label: string }[] = [
+  { value: "wrong_product", label: "Wrong product" },
+  { value: "wrong_price_or_delivery", label: "Wrong price or delivery" },
+  { value: "unhelpful", label: "Did not answer my question" },
+  { value: "unsafe", label: "Unsafe or inappropriate" },
+  { value: "other", label: "Something else" },
+];
 
 export const TRANSCRIPT_KEY = "sf.assistant";
 
@@ -25,6 +41,20 @@ function store(): Storage | null {
 
 const isEntry = (v: unknown): v is ChatEntry =>
   typeof v === "object" && v !== null && ((v as ChatEntry).role === "shopper" || (v as ChatEntry).role === "assistant") && typeof (v as ChatEntry).text === "string";
+
+const isFeedback = (v: unknown): v is SentFeedback => {
+  const f = v as SentFeedback | null;
+  if (typeof f !== "object" || f === null || (f.rating !== "up" && f.rating !== "down")) return false;
+  return f.reason === undefined || FEEDBACK_REASONS.some((r) => r.value === f.reason);
+};
+
+/** A stored entry with a feedback value this version does not know loses that value, not the entry. */
+function sanitise(e: ChatEntry): ChatEntry {
+  if (e.feedback === undefined || isFeedback(e.feedback)) return e;
+  const rest: ChatEntry = { ...e };
+  delete rest.feedback;
+  return rest;
+}
 
 /**
  * Keeps at most `max` entries by dropping the OLDEST exchange first: the first entry goes, and an
@@ -43,7 +73,7 @@ export function readTranscript(): ChatEntry[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? capTranscript(parsed.filter(isEntry)) : [];
+    return Array.isArray(parsed) ? capTranscript(parsed.filter(isEntry).map(sanitise)) : [];
   } catch {
     return [];
   }
@@ -64,8 +94,25 @@ export const cleanText = (text: string): string => Array.from(text.replaceAll("\
 
 export const SLOW_TURN = "The assistant took too long to answer. Nothing was changed; please send your message again.";
 
-/** Shopper-facing text for a failed turn: a timeout (the BFF's or proxy's 504, or the browser's deadline) asks for a retry. */
+/** The wait after a 429 when the answer carries no usable Retry-After. */
+export const DEFAULT_RETRY_SECONDS = 10;
+
+/** Seconds to wait before the next turn when the BFF answered 429 (Retry-After, else 10 s); null for any other error. */
+export function rateLimitSeconds(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 429) return null;
+  return error.retryAfterSeconds ?? DEFAULT_RETRY_SECONDS;
+}
+
+export const rateLimitMessage = (seconds: number): string =>
+  `You're sending messages quickly. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+
+/**
+ * Shopper-facing text for a failed turn: a 429 names the wait, a timeout (the BFF's or proxy's 504, or the
+ * browser's deadline) asks for a retry, anything else is the problem text.
+ */
 export function turnErrorMessage(error: unknown): string {
+  const wait = rateLimitSeconds(error);
+  if (wait !== null) return rateLimitMessage(wait);
   if (error instanceof ApiError && error.status === 504) return SLOW_TURN;
   if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")) return SLOW_TURN;
   return problemMessage(error);

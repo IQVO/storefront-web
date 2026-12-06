@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./api.ts";
-import { capTranscript, cleanText, clearTranscript, handoffLink, readTranscript, SLOW_TURN, TRANSCRIPT_KEY, turnErrorMessage, turnRequest, writeTranscript, type ChatEntry } from "./assistant.ts";
+import { capTranscript, cleanText, clearTranscript, DEFAULT_RETRY_SECONDS, FEEDBACK_REASONS, handoffLink, rateLimitMessage, rateLimitSeconds, readTranscript, SLOW_TURN, TRANSCRIPT_KEY, turnErrorMessage, turnRequest, writeTranscript, type ChatEntry } from "./assistant.ts";
 import type { AssistantTurn } from "./assistant-types.ts";
 
 const turn = (handoff?: AssistantTurn["handoff"]): AssistantTurn => ({ turnId: "t", reply: "r", products: [], proposals: [], source: "model", ...(handoff ? { handoff } : {}) });
@@ -64,5 +64,29 @@ describe("assistant transcript", () => {
     expect(turnErrorMessage(new DOMException("t", "TimeoutError"))).toBe(SLOW_TURN);
     expect(turnErrorMessage(new ApiError(503, null))).toMatch(/temporarily unavailable/);
     expect(turnErrorMessage(new Error("x"))).toMatch(/Something went wrong/);
+  });
+
+  it("keeps a sent rating with its entry in sessionStorage and drops a malformed one", () => {
+    const rated: ChatEntry[] = [{ role: "shopper", text: "hi" }, { role: "assistant", text: "r", turn: turn(), feedback: { rating: "down", reason: "wrong_product" } }];
+    writeTranscript(rated);
+    expect(readTranscript()).toEqual(rated);
+    sessionStorage.setItem(TRANSCRIPT_KEY, JSON.stringify([{ role: "shopper", text: "hi" }, { role: "assistant", text: "r", feedback: { rating: "meh" } }]));
+    expect(readTranscript()).toEqual([{ role: "shopper", text: "hi" }, { role: "assistant", text: "r" }]);
+  });
+
+  it("offers exactly the five contract reasons", () => {
+    expect(FEEDBACK_REASONS.map((r) => r.value)).toEqual(["wrong_product", "wrong_price_or_delivery", "unhelpful", "unsafe", "other"]);
+  });
+
+  it("reads a 429 as a wait from Retry-After, 10 s when it is absent, and null for anything else", () => {
+    const limited = (retry: number | null) => new ApiError(429, { type: "/problems/rate-limited", title: "Too many", status: 429 }, retry);
+    expect(rateLimitSeconds(limited(7))).toBe(7);
+    expect(rateLimitSeconds(limited(null))).toBe(DEFAULT_RETRY_SECONDS);
+    expect(DEFAULT_RETRY_SECONDS).toBe(10);
+    expect(rateLimitSeconds(new ApiError(503, null))).toBeNull();
+    expect(rateLimitSeconds(new Error("x"))).toBeNull();
+    expect(rateLimitMessage(7)).toBe("You're sending messages quickly. Try again in 7 seconds.");
+    expect(rateLimitMessage(1)).toBe("You're sending messages quickly. Try again in 1 second.");
+    expect(turnErrorMessage(limited(4))).toBe(rateLimitMessage(4));
   });
 });
