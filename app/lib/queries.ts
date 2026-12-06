@@ -1,5 +1,5 @@
 import { call, query, seg, type CallOptions } from "./api.ts";
-import type { AssistantTurn, AssistantTurnRequest } from "./assistant-types.ts";
+import type { AssistantFeedbackRequest, AssistantTurn, AssistantTurnRequest } from "./assistant-types.ts";
 import type {
   CancelOrderRequest,
   Cart,
@@ -81,6 +81,8 @@ export const ASSISTANT_TIMEOUT_MS = 32_000;
 /** A safe POST (nothing stored): the BFF ignores the key, the web still sends its per-click one. */
 export const takeAssistantTurn = (body: AssistantTurnRequest, actionId?: string) =>
   call<AssistantTurn>("/assistant/turns", { method: "POST", body, timeoutMs: ASSISTANT_TIMEOUT_MS, ...(actionId ? { idempotencyKey: actionId } : {}) });
+/** One rating of one turn (safe POST, 202 with no body; BFF ADR 0011). */
+export const recordAssistantFeedback = (body: AssistantFeedbackRequest) => call<null>("/assistant/feedback", { method: "POST", body });
 
 export const createSession = (email: string) =>
   call<Shopper>("/sessions", { method: "POST", body: { email } satisfies CreateSessionRequest });

@@ -39,6 +39,7 @@ describe("BFF operations hit only /api/storefront with the documented verbs", ()
     ["registerShopper", () => q.registerShopper({ email: "a@example.test" }), "POST", "/api/storefront/shoppers", { email: "a@example.test" }],
     ["getMe", () => q.getMe(), "GET", "/api/storefront/me"],
     ["addMyAddress", () => q.addMyAddress({ line1: "x" }), "POST", "/api/storefront/me/addresses", { line1: "x" }],
+    ["recordAssistantFeedback", () => q.recordAssistantFeedback({ turnId: "turn-0123456789abcdef01234567", rating: "down", reason: "wrong_product" }), "POST", "/api/storefront/assistant/feedback", { turnId: "turn-0123456789abcdef01234567", rating: "down", reason: "wrong_product" }],
     ["takeAssistantTurn", () => q.takeAssistantTurn({ messages: [{ role: "shopper", text: "hi" }], postalPrefix: "787" }), "POST", "/api/storefront/assistant/turns", { messages: [{ role: "shopper", text: "hi" }], postalPrefix: "787" }],
   ];
   it.each(cases)("%s", async (_n, run, method, url, body) => {
@@ -79,5 +80,10 @@ describe("BFF operations hit only /api/storefront with the documented verbs", ()
     await q.takeAssistantTurn({ messages: [{ role: "shopper", text: "hi" }] }, "act-7");
     expect(last().headers["Idempotency-Key"]).toBe("act-7");
     expect(q.ASSISTANT_TIMEOUT_MS).toBeGreaterThan(30_000);
+  });
+
+  it("records assistant feedback with an empty 202 answer", async () => {
+    fetchMock.mockImplementationOnce(() => Promise.resolve(new Response(null, { status: 202 })));
+    await expect(q.recordAssistantFeedback({ turnId: "turn-0123456789abcdef01234567", rating: "up" })).resolves.toBeNull();
   });
 });

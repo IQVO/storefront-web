@@ -6,11 +6,14 @@ export const API_BASE = "/api/storefront";
 export class ApiError extends Error {
   readonly status: number;
   readonly problem: Problem | null;
-  constructor(status: number, problem: Problem | null) {
+  /** Whole seconds from a Retry-After header (>= 1; a 429 rate-limited answer carries it), else null. */
+  readonly retryAfterSeconds: number | null;
+  constructor(status: number, problem: Problem | null, retryAfterSeconds: number | null = null) {
     super(problem?.title ?? `HTTP ${status}`);
     this.name = "ApiError";
     this.status = status;
     this.problem = problem;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
   /** The short problem slug, e.g. "session-required" from /problems/session-required. */
   get slug(): string {
@@ -46,6 +49,13 @@ function parseProblem(text: string): Problem | null {
   }
 }
 
+/** Retry-After as whole seconds (>= 1); an HTTP date or anything else is ignored (null). */
+function retryAfter(header: string | null): number | null {
+  if (header === null || !/^\d{1,6}$/.test(header.trim())) return null;
+  const n = Number(header.trim());
+  return n >= 1 ? n : null;
+}
+
 /** Default deadline for one BFF call: no page may hang on a stuck upstream. */
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -71,7 +81,7 @@ export async function callRaw<T>(path: string, o: CallOptions = {}): Promise<Cal
   const res = await doFetch(`${o.base ?? API_BASE}${path}`, init);
   const text = await res.text();
   if (!res.ok) {
-    const err = new ApiError(res.status, parseProblem(text));
+    const err = new ApiError(res.status, parseProblem(text), retryAfter(res.headers.get("Retry-After")));
     // 409 idempotency-key-reused is a bug in the page (one key reused for a different request), never retried.
     if (res.status === 409 && err.slug === "idempotency-key-reused") console.error("idempotency-key-reused: a key was reused for a different request", method, path);
     throw err;

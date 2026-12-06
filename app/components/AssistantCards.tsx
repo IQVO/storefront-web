@@ -79,7 +79,7 @@ export function TurnExtras({ turn, onNavigate }: { turn: AssistantTurn; onNaviga
         </ul>
       )}
       {handoff && <Link to={handoff.to} className="btn btn-secondary btn-sm asst-handoff" onClick={onNavigate}>{handoff.label}</Link>}
-      {turn.source === "deterministic" && <p className="asst-mode">Basic search mode</p>}
+      {turn.source === "deterministic" && <p className="asst-mode">Basic search mode (AI unavailable)</p>}
     </>
   );
 }

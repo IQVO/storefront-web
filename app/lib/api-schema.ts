@@ -172,9 +172,16 @@ export interface paths {
   "/assistant/turns": {
     /**
      * Answer one turn of the shopping assistant
-     * @description The page sends the whole conversation (the BFF stores nothing) and gets the assistant's reply, the products it showed, the cart lines it PROPOSES and an optional hand-off link. The assistant only reads and advises through the BFF's own agent use cases (search, product, the shopper's cart from the sf_state cookie, an order id the shopper wrote, delivery ranking, reorder suggestion): it never changes a cart. A proposal becomes a cart line only when the shopper clicks it and the page calls POST /carts/{id}/lines. When the model is off or fails, the deterministic responder answers (a catalog search for the shopper's words) and source is deterministic; a model failure is never an error. The cookie is read when present and never set. Message texts are never logged. It is a safe POST: nothing is stored, so no Idempotency-Key is required and one that is sent is ignored. A body that is not this object (an unknown field, a wrong type, trailing data) answers 400 malformed-request; a transcript that breaks the rules (1 to 20 messages, roles shopper or assistant, texts of 1 to 2000 characters that are not blank, the last one the shopper's) or a malformed postalPrefix answers 422 validation-failed. The turn has its own time budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default).
+     * @description The page sends the whole conversation (the BFF stores nothing) and gets the assistant's reply, the products it showed, the cart lines it PROPOSES and an optional hand-off link. The assistant only reads and advises through the BFF's own agent use cases (search, product, the shopper's cart from the sf_state cookie, an order id the shopper wrote, delivery ranking, reorder suggestion): it never changes a cart. A proposal becomes a cart line only when the shopper clicks it and the page calls POST /carts/{id}/lines. When the model is off or fails, the deterministic responder answers (a catalog search for the shopper's words) and source is deterministic; a model failure is never an error. The cookie is read when present and never set. Message texts are never logged. It is a safe POST: nothing is stored, so no Idempotency-Key is required and one that is sent is ignored. A body that is not this object (an unknown field, a wrong type, trailing data) answers 400 malformed-request; a transcript that breaks the rules (1 to 20 messages, roles shopper or assistant, texts of 1 to 2000 characters that are not blank, the last one the shopper's) or a malformed postalPrefix answers 422 validation-failed. The turn has its own time budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default). A client over its rate (ASSISTANT_RATE_PER_MINUTE requests a minute per client, keyed by the first X-Forwarded-For address, else the peer address; ADR 0011) answers 429 rate-limited with Retry-After before the body is read: a refused turn never reaches the model.
      */
     post: operations["takeAssistantTurn"];
+  };
+  "/assistant/feedback": {
+    /**
+     * Rate one turn of the shopping assistant
+     * @description The shopper rates one assistant reply up or down, with an optional reason from a closed set (ADR 0011). There is no free-text field on purpose: the rating is counted (storefront_bff.assistant.feedback by rating and reason) and logged in one line (turn_id, rating, reason) that joins the turn's own log line, and the shopper's words must never reach a log or a metric. Nothing is stored and the turn id is not looked up: the BFF is stateless, so any well-formed turnId is accepted. It is a safe POST like takeAssistantTurn: no Idempotency-Key is required and one that is sent is ignored; the cookie is neither read nor set. A body that is not this object (an unknown field such as a comment, a wrong type, trailing data) answers 400 malformed-request; a turnId that is not the shape the assistant mints, a rating other than up or down or an unknown reason answers 422 validation-failed. Like POST /assistant/turns it is limited per client (ASSISTANT_RATE_PER_MINUTE, 429 rate-limited with Retry-After).
+     */
+    post: operations["recordAssistantFeedback"];
   };
 }
 
@@ -332,7 +339,7 @@ export interface components {
       text: string;
     };
     AssistantTurn: {
-      /** @description Identifies this turn in traces (the goal id of the turn's control envelope). */
+      /** @description Identifies this turn in traces and logs (the goal id of the turn's control envelope): turn- and 24 lower-case hex digits. The page sends it back to rate the turn (POST /assistant/feedback). */
       turnId: string;
       /** @description Plain text, may contain line breaks; no markdown or HTML is promised. */
       reply: string;
@@ -375,6 +382,18 @@ export interface components {
       kind: "view_cart" | "checkout";
       /** @enum {string} */
       path: "/cart" | "/checkout";
+    };
+    /** @description One shopper rating of one assistant turn. No free text, on purpose (ADR 0011). */
+    AssistantFeedbackRequest: {
+      /** @description The turnId of the AssistantTurn being rated. */
+      turnId: string;
+      /** @enum {string} */
+      rating: "up" | "down";
+      /**
+       * @description Optional; why the reply was rated (usually with down). Absent is counted as reason none.
+       * @enum {string}
+       */
+      reason?: "wrong_product" | "wrong_price_or_delivery" | "unhelpful" | "unsafe" | "other";
     };
     OpenCheckoutRequest: {
       /** @description Defaults to the cookie's cart. */
@@ -427,7 +446,16 @@ export interface components {
         "application/problem+json": components["schemas"]["Problem"];
       };
     };
-    /** @description An RFC 9457 problem. Upstream problems are relayed unchanged; the edge adds validation-failed, session-required, malformed-request, payload-too-large, upstream-unavailable (503), gateway-timeout (504), route-not-allowed (500), internal-error (500) and client-closed-request (499, the caller went away). Any route also answers 404 resource-not-found for a path it does not serve (or one containing NUL) and 405 method-not-allowed for a wrong method. */
+    /** @description A 429 rate-limited problem from the edge (ADR 0011): this client sent more than ASSISTANT_RATE_PER_MINUTE requests to this assistant route in the last minute (each route has its own bucket per client; the burst equals the rate). Nothing was done and nothing was stored; retry after Retry-After seconds. */
+    TooManyRequests: {
+      headers: {
+        "Retry-After": components["headers"]["RetryAfter"];
+      };
+      content: {
+        "application/problem+json": components["schemas"]["Problem"];
+      };
+    };
+    /** @description An RFC 9457 problem. Upstream problems are relayed unchanged; the edge adds validation-failed, session-required, malformed-request, payload-too-large, upstream-unavailable (503), gateway-timeout (504), route-not-allowed (500), internal-error (500) and client-closed-request (499, the caller went away); the assistant routes add rate-limited (429). Any route also answers 404 resource-not-found for a path it does not serve (or one containing NUL) and 405 method-not-allowed for a wrong method. */
     Problem: {
       content: {
         "application/problem+json": components["schemas"]["Problem"];
@@ -456,6 +484,8 @@ export interface components {
     IdempotencyReplayed: "true";
     /** @description Never set on this operation. An Idempotency-Key is ignored, so no answer is a replay. Declared because the fleet REST lint requires the header on every POST 2xx. */
     NeverReplayed: "true";
+    /** @description Whole seconds (at least 1) until the client's next assistant request is allowed. */
+    RetryAfter: number;
   };
   pathItems: never;
 }
@@ -1096,7 +1126,7 @@ export interface operations {
   };
   /**
    * Answer one turn of the shopping assistant
-   * @description The page sends the whole conversation (the BFF stores nothing) and gets the assistant's reply, the products it showed, the cart lines it PROPOSES and an optional hand-off link. The assistant only reads and advises through the BFF's own agent use cases (search, product, the shopper's cart from the sf_state cookie, an order id the shopper wrote, delivery ranking, reorder suggestion): it never changes a cart. A proposal becomes a cart line only when the shopper clicks it and the page calls POST /carts/{id}/lines. When the model is off or fails, the deterministic responder answers (a catalog search for the shopper's words) and source is deterministic; a model failure is never an error. The cookie is read when present and never set. Message texts are never logged. It is a safe POST: nothing is stored, so no Idempotency-Key is required and one that is sent is ignored. A body that is not this object (an unknown field, a wrong type, trailing data) answers 400 malformed-request; a transcript that breaks the rules (1 to 20 messages, roles shopper or assistant, texts of 1 to 2000 characters that are not blank, the last one the shopper's) or a malformed postalPrefix answers 422 validation-failed. The turn has its own time budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default).
+   * @description The page sends the whole conversation (the BFF stores nothing) and gets the assistant's reply, the products it showed, the cart lines it PROPOSES and an optional hand-off link. The assistant only reads and advises through the BFF's own agent use cases (search, product, the shopper's cart from the sf_state cookie, an order id the shopper wrote, delivery ranking, reorder suggestion): it never changes a cart. A proposal becomes a cart line only when the shopper clicks it and the page calls POST /carts/{id}/lines. When the model is off or fails, the deterministic responder answers (a catalog search for the shopper's words) and source is deterministic; a model failure is never an error. The cookie is read when present and never set. Message texts are never logged. It is a safe POST: nothing is stored, so no Idempotency-Key is required and one that is sent is ignored. A body that is not this object (an unknown field, a wrong type, trailing data) answers 400 malformed-request; a transcript that breaks the rules (1 to 20 messages, roles shopper or assistant, texts of 1 to 2000 characters that are not blank, the last one the shopper's) or a malformed postalPrefix answers 422 validation-failed. The turn has its own time budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default). A client over its rate (ASSISTANT_RATE_PER_MINUTE requests a minute per client, keyed by the first X-Forwarded-For address, else the peer address; ADR 0011) answers 429 rate-limited with Retry-After before the body is read: a refused turn never reaches the model.
    */
   takeAssistantTurn: {
     parameters: {
@@ -1128,8 +1158,45 @@ export interface operations {
       };
       413: components["responses"]["PayloadTooLarge"];
       422: components["responses"]["Problem"];
+      429: components["responses"]["TooManyRequests"];
       503: components["responses"]["Problem"];
       504: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Rate one turn of the shopping assistant
+   * @description The shopper rates one assistant reply up or down, with an optional reason from a closed set (ADR 0011). There is no free-text field on purpose: the rating is counted (storefront_bff.assistant.feedback by rating and reason) and logged in one line (turn_id, rating, reason) that joins the turn's own log line, and the shopper's words must never reach a log or a metric. Nothing is stored and the turn id is not looked up: the BFF is stateless, so any well-formed turnId is accepted. It is a safe POST like takeAssistantTurn: no Idempotency-Key is required and one that is sent is ignored; the cookie is neither read nor set. A body that is not this object (an unknown field such as a comment, a wrong type, trailing data) answers 400 malformed-request; a turnId that is not the shape the assistant mints, a rating other than up or down or an unknown reason answers 422 validation-failed. Like POST /assistant/turns it is limited per client (ASSISTANT_RATE_PER_MINUTE, 429 rate-limited with Retry-After).
+   */
+  recordAssistantFeedback: {
+    parameters: {
+      header?: {
+        "Idempotency-Key"?: components["parameters"]["OptionalIdempotencyKey"];
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssistantFeedbackRequest"];
+      };
+    };
+    responses: {
+      /** @description The rating was recorded (counted and logged). No body. */
+      202: {
+        headers: {
+          "Idempotency-Replayed": components["headers"]["NeverReplayed"];
+        };
+        content: never;
+      };
+      400: components["responses"]["BadRequest"];
+      /** @description Never answered by this operation (a key is ignored, so it is never idempotency-key-reused); declared because the fleet REST lint requires a 409 on every POST. */
+      409: {
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      413: components["responses"]["PayloadTooLarge"];
+      422: components["responses"]["Problem"];
+      429: components["responses"]["TooManyRequests"];
+      503: components["responses"]["Problem"];
     };
   };
 }

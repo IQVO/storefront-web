@@ -3,21 +3,21 @@ import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ASSISTANT_TURN_TIMEOUT_MS, UPSTREAM_TIMEOUT_MS, proxyToBff, upstreamTimeoutMs } from "./proxy.ts";
+import { ASSISTANT_TURN_TIMEOUT_MS, UPSTREAM_TIMEOUT_MS, clientAddress, proxyToBff, upstreamTimeoutMs } from "./proxy.ts";
 
 // A recorder BFF: captures what the proxy actually sent upstream and echoes a body back.
 let bff: Server;
 let proxy: Server;
 let bffBase = "";
 let proxyBase = "";
-const seen: { method: string; url: string; host: string; body: string }[] = [];
+const seen: { method: string; url: string; host: string; body: string; xff: string | undefined; forwarded: string | undefined }[] = [];
 
 beforeAll(async () => {
   bff = createServer((r, s) => {
     const chunks: Buffer[] = [];
     r.on("data", (c) => chunks.push(c as Buffer));
     r.on("end", () => {
-      seen.push({ method: r.method ?? "", url: r.url ?? "", host: r.headers["host"] ?? "", body: Buffer.concat(chunks).toString() });
+      seen.push({ method: r.method ?? "", url: r.url ?? "", host: r.headers["host"] ?? "", body: Buffer.concat(chunks).toString(), xff: r.headers["x-forwarded-for"]?.toString(), forwarded: r.headers["forwarded"] });
       s.writeHead(200, { "Content-Type": "application/json" });
       s.end('{"ok":true}');
     });
@@ -119,5 +119,53 @@ describe("proxyToBff", () => {
     await new Promise<void>((resolve) => front.close(() => resolve()));
     slow.closeAllConnections();
     await new Promise<void>((resolve) => slow.close(() => resolve()));
+  });
+});
+
+describe("clientAddress: the one X-Forwarded-For value sent upstream (ADR 0010, one trusted gateway hop)", () => {
+  it("uses the socket address when there is no X-Forwarded-For", () => {
+    expect(clientAddress(undefined, "203.0.113.7")).toBe("203.0.113.7");
+    expect(clientAddress("", "203.0.113.7")).toBe("203.0.113.7");
+    expect(clientAddress("  ,  ", "203.0.113.7")).toBe("203.0.113.7");
+  });
+
+  it("takes the RIGHTMOST entry the gateway appended, never the shopper's spoofed left entries", () => {
+    expect(clientAddress("1.2.3.4, 198.51.100.20", "10.42.0.9")).toBe("198.51.100.20");
+    expect(clientAddress("evil, 6.6.6.6,198.51.100.20 ", "10.42.0.9")).toBe("198.51.100.20");
+    // Repeated headers arrive joined by Node; a string[] is accepted too.
+    expect(clientAddress(["1.2.3.4", "198.51.100.21"], "10.42.0.9")).toBe("198.51.100.21");
+  });
+
+  it("falls back to the socket address when the rightmost entry is not an IP address", () => {
+    expect(clientAddress("198.51.100.20, not-an-ip", "10.42.0.9")).toBe("10.42.0.9");
+    expect(clientAddress("198.51.100.20, unknown", undefined)).toBeUndefined();
+  });
+
+  it("keeps IPv6 addresses and unwraps IPv4-mapped IPv6 to the IPv4 address", () => {
+    expect(clientAddress(undefined, "2001:db8::1")).toBe("2001:db8::1");
+    expect(clientAddress("1.2.3.4, 2001:db8::42", "::1")).toBe("2001:db8::42");
+    expect(clientAddress(undefined, "::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(clientAddress("::FFFF:198.51.100.3", "::1")).toBe("198.51.100.3");
+  });
+
+  it("answers undefined when nothing is known", () => {
+    expect(clientAddress(undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe("proxyToBff client address forwarding", () => {
+  it("sends the socket address as the only X-Forwarded-For when the request has none", async () => {
+    await fetch(`${proxyBase}/api/storefront/assistant/turns`, { method: "POST", body: "{}" });
+    expect(seen.at(-1)?.xff).toBe("127.0.0.1");
+  });
+
+  it("replaces a gateway-appended header with its rightmost entry and drops Forwarded", async () => {
+    await fetch(`${proxyBase}/api/storefront/assistant/feedback`, {
+      method: "POST",
+      body: "{}",
+      headers: { "X-Forwarded-For": "6.6.6.6, 198.51.100.20", Forwarded: "for=6.6.6.6" },
+    });
+    expect(seen.at(-1)?.xff).toBe("198.51.100.20");
+    expect(seen.at(-1)?.forwarded).toBeUndefined();
   });
 });

@@ -2,6 +2,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { RATE_LIMIT_PROBE } from "./stub-assistant.ts";
 import { createStubHandler } from "./stub-handler.ts";
 
 // The stub mirrors the upstream contracts the BFF relays unchanged, so the web cannot drift from them unnoticed.
@@ -120,7 +121,7 @@ describe("stub BFF POST /assistant/turns (pinned assistant contract, determinist
     expect(status).toBe(200);
     expect(json).toMatchObject({ source: "deterministic", proposals: [{ kind: "add_to_cart", productId: "item-lamp", title: "Desk Lamp, Warm White", quantity: 1 }] });
     expect(json["products"]).toEqual([{ id: "item-lamp", title: "Desk Lamp, Warm White", priceMinor: 2599, currency: "USD", inStock: true, purchasable: true }]);
-    expect(typeof json["turnId"]).toBe("string");
+    expect(json["turnId"]).toMatch(/^turn-[0-9a-f]{24}$/);
     expect(json["handoff"]).toBeUndefined();
     expect(Object.keys(json).sort()).toEqual(["products", "proposals", "reply", "source", "turnId"]);
   });
@@ -183,5 +184,54 @@ describe("stub BFF POST /assistant/turns (pinned assistant contract, determinist
     const twenty = many.slice(1);
     twenty[19] = { role: "shopper", text: "a".repeat(2000) };
     expect((await turn({ messages: twenty })).status).toBe(200);
+  });
+});
+
+describe("stub BFF 429 rate-limited and POST /assistant/feedback (pinned contract, BFF ADR 0011)", () => {
+  const post = (path: string, body: unknown, raw?: string) =>
+    fetch(`${base}/api/storefront${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: raw ?? JSON.stringify(body) });
+  const turnId = "turn-0123456789abcdef01234567";
+
+  it("answers the rate-limit probe turn with 429 rate-limited problem+json and an integer Retry-After", async () => {
+    const r = await post("/assistant/turns", { messages: [{ role: "shopper", text: RATE_LIMIT_PROBE }] });
+    expect(r.status).toBe(429);
+    expect(r.headers.get("content-type")).toBe("application/problem+json");
+    expect(r.headers.get("retry-after")).toMatch(/^[1-9]\d*$/);
+    expect(await r.json()).toMatchObject({ type: "/problems/rate-limited", status: 429 });
+  });
+
+  it("accepts a rating with or without a reason: 202 with no body, no Idempotency-Key needed", async () => {
+    for (const body of [{ turnId, rating: "up" }, { turnId, rating: "down", reason: "wrong_price_or_delivery" }]) {
+      const r = await post("/assistant/feedback", body);
+      expect(r.status).toBe(202);
+      expect(await r.text()).toBe("");
+    }
+  });
+
+  it.each<[string, string]>([
+    ["an unknown field (no free text)", JSON.stringify({ turnId, rating: "down", comment: "bad" })],
+    ["a wrong JSON type", JSON.stringify({ turnId: 7, rating: "up" })],
+    ["a body that is not an object", "[1]"],
+    ["broken JSON", "{oops"],
+  ])("answers 400 malformed-request for %s", async (_, raw) => {
+    const r = await post("/assistant/feedback", undefined, raw);
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as { type: string }).type).toBe("/problems/malformed-request");
+  });
+
+  it.each([
+    ["a missing turnId", { rating: "up" }],
+    ["a turnId the assistant never mints", { turnId: "turn-1", rating: "up" }],
+    ["a missing rating", { turnId }],
+    ["a rating other than up or down", { turnId, rating: "meh" }],
+    ["an unknown reason", { turnId, rating: "down", reason: "too_slow" }],
+  ])("answers 422 validation-failed for %s", async (_, body) => {
+    const r = await post("/assistant/feedback", body);
+    expect(r.status).toBe(422);
+    expect(((await r.json()) as { type: string }).type).toBe("/problems/validation-failed");
+  });
+
+  it("answers 405 for another method", async () => {
+    expect((await fetch(`${base}/api/storefront/assistant/feedback`)).status).toBe(405);
   });
 });
