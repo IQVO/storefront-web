@@ -66,6 +66,7 @@ These are constants in code, listed so nobody hunts for a knob:
 | Behaviour | Value | Where |
 |---|---|---|
 | Proxy upstream timeout | 20 s (30 s for `POST /api/storefront/assistant/turns`, above the BFF's 25 s turn budget), then `504 application/problem+json` (`/problems/gateway-timeout`); an unreachable BFF is `503` (`/problems/upstream-unavailable`); a request target with its own host is refused `400 /problems/invalid-request-target` | `server/proxy.ts` |
+| Forwarded client address | the upstream request carries exactly one `X-Forwarded-For`: the rightmost incoming entry (the one trusted gateway hop's observation) when it is an IP address, else the socket peer; IPv4-mapped IPv6 unwrapped; other entries and `Forwarded` dropped. The BFF keys its per-client assistant limit on it (ADR 0010) | `server/proxy.ts` |
 | SSR stream timeout | `streamTimeout` 5 s (abort at 6 s) | `app/entry.server.tsx` |
 | Static assets cache | `/assets/*` `public, max-age=31536000, immutable`; everything else `public, max-age=300` | `server/static.ts` |
 | Compression | Brotli (quality 5) then gzip for HTML and compressible static files over 1 KiB | `server/static.ts`, `app/entry.server.tsx` |

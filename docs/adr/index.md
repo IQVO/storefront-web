@@ -23,3 +23,4 @@ immutable; a changed decision gets a new ADR that supersedes the old one. The
 | [0007](/docs/adr/0007-adopt-the-fleet-rest-api-guideline) | Adopt the fleet REST API guideline | Accepted. Design source: the fleet REST API guideline (warehouse-docs STANDARD.md) and the storefront-bff cutover. |
 | [0008](/docs/adr/0008-cart-id-query-parameter) | `/cart` and `/checkout` accept a `cartId` query parameter | Accepted. Design source: storefront-bff ADR 0008 (MCP surface, the `continue_url` hand-off). |
 | [0009](/docs/adr/0009-conversational-assistant-drawer) | Conversational assistant drawer | Accepted. Design source: the storefront shopping-assistant plan (2026-12-05) and storefront-bff ADR 0010. |
+| [0010](/docs/adr/0010-ai-disclosure-feedback-and-client-address) | AI disclosure, reply feedback, the rate-limit wait and the forwarded client address | Accepted. Design source: the AI product remediation plan (2026-12-06, D4 web half and D6) and storefront-bff ADR 0011. |

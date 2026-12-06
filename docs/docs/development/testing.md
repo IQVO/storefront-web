@@ -12,12 +12,12 @@ A frontend has no database or broker to integration-test; what protects it is a 
 | Layer | Tool | Where | Count today | Backend needed |
 |---|---|---|---|---|
 | Lint and types | eslint, `react-router typegen` + `tsc --noEmit` | whole repo | n/a | no |
-| Unit and component | vitest 5, jsdom, Testing Library | `app/**/*.test.{ts,tsx}` | 160 `it`/`test` declarations over 23 files (a static count; `each` tables expand at run time) | no |
+| Unit and component | vitest 5, jsdom, Testing Library | `app/**/*.test.{ts,tsx}` | 210 `it`/`test` declarations over 22 files (a static count; `each` tables expand at run time) | no |
 | Loader and action | vitest + React Router `createRoutesStub` | `app/routes/*.test.ts(x)` | `loaders.test.ts` 6, `actions.test.ts` 15, `pages.test.tsx` 18, `pages2.test.tsx` 18 | no |
-| Server and stub | vitest (node APIs) | `server/proxy.test.ts` (5), `server/stub.test.ts` (12, 7 of them the assistant turn contract) | 17 | no |
+| Server and stub | vitest (node APIs) | `server/proxy.test.ts` (14), `server/stub.test.ts` (19, the assistant turn, feedback and 429 contract among them) | 33 | no |
 | Sensor logic | vitest | `scripts/bundle-scan.test.ts` | 1 | no |
 | Bundle sensor | `scripts/check-bundle.mjs` | over `build/client` | CI job `no-network-url-in-bundle` | no |
-| End-to-end | Playwright (chromium) | `e2e/*.spec.ts` | 7 journeys (2 of them the assistant drawer) + 3 security checks run in CI; 1 live purchase skipped unless `E2E_LIVE=1` | stub by default, real BFF with `E2E_BASE_URL` |
+| End-to-end | Playwright (chromium) | `e2e/*.spec.ts` | 9 journeys (4 of them the assistant drawer) + 3 security checks run in CI; 1 live purchase skipped unless `E2E_LIVE=1` | stub by default, real BFF with `E2E_BASE_URL` |
 | Performance | Lighthouse CI | `lighthouserc.cjs` | 4 URLs x mobile and desktop x 3 runs | stub |
 | Chart | `helm`, bash and Python | `charts/storefront-web/tests/` | `render_test.sh`, `test_service_selectors.py` | no |
 | Agent harness | Python | `scripts/harness/` | `guide_lint.py`, `repo_lint.py`, `test_hook.py`, `test_red_issue.py`, `test_repo_lint.py` | no |
@@ -50,7 +50,7 @@ There are no contract tests against the BFF's OpenAPI document, no mutation test
 - **`app/components/*.test.tsx`**: rendering and interaction through Testing Library (`components.test.tsx`, `CartLink.test.tsx`).
 - **`app/routes/loaders.test.ts`**: server loaders receive a `Request` carrying a cookie and must forward it to the BFF (`opts?.cookie`).
 - **`app/routes/actions.test.ts`**, **`pages.test.tsx`**, **`pages2.test.tsx`**: client actions and whole route components mounted with `createRoutesStub`, with `~/lib/queries.ts` mocked.
-- **`server/proxy.test.ts`**: the proxy forwards method, path and query to the BFF origin, pins the upstream `Host`, pipes bodies, rejects absolute-form and protocol-relative request targets with 400, and reports an unreachable upstream as 503 problem+json.
+- **`server/proxy.test.ts`**: the proxy forwards method, path and query to the BFF origin, pins the upstream `Host`, pipes bodies, rejects absolute-form and protocol-relative request targets with 400, reports an unreachable upstream as 503 problem+json, and sends exactly one `X-Forwarded-For` (the rightmost incoming entry, else the socket address; IPv4-mapped IPv6 unwrapped; spoofed left entries and `Forwarded` dropped, ADR 0010).
 - **`server/stub.test.ts`**: the stub enforces the upstream contracts: strict decoders (an unknown field is a 400), `DESTINATION_NOT_SERVED` for any prefix other than 786/787, and 422 `session-required` on `GET /carts` without a shopper.
 - **`scripts/bundle-scan.test.ts`**: each rule of the bundle sensor fires on a sample (for example `process.env.BFF_URL` yields `backend-env`).
 
@@ -72,6 +72,8 @@ Rules from the repo's own guide (`.claude/skills/how-to-test/SKILL.md`): a bundl
 | `journeys.spec.ts` | orders, detail with promise and tracker, cancel | the order goes from Placed to Cancelled |
 | `journeys.spec.ts` | department navigation | filters by category id, facets show names not ids, every `/api/*` call starts with `/api/storefront/` |
 | `assistant.spec.ts` | ask the assistant, add its proposal | the header button opens the drawer (focus in the textarea), a question answers the desk lamp card and one add-to-cart proposal from the stub's deterministic turn, the click adds it and the header badge counts it, the second turn sends the whole transcript and hands off to `/cart`, the transcript is in `sessionStorage` only; Escape closes the drawer and returns focus |
+| `assistant.spec.ts` | AI disclosure and reply feedback | the title "AI shopping assistant" and the AI note are visible; Not helpful offers six chips, "Wrong product" sends one `202` rating `{turnId, rating: "down", reason: "wrong_product"}`, both buttons disable with "Thanks for the feedback", and stay disabled after a reload |
+| `assistant.spec.ts` | 429 on a turn | the stub's probe text answers 429 with `Retry-After: 2`: the alert names 2 seconds, the text stays, Send is disabled and comes back (skipped against a real BFF) |
 | `cart-link.spec.ts` | `?cartId=` on `/cart` and `/checkout` (the BFF's MCP `continue_url`) | opens that cart in a browser that has none, replaces the visitor's own cart, strips the id from the URL, checks out that cart; an unknown, malformed or ordered id shows the empty cart and never the visitor's own |
 | `security.spec.ts` | strict CSP | the header has `default-src 'none'`, a nonce `script-src`, no `unsafe-inline`/`unsafe-eval`, `frame-ancestors 'none'`; seven pages load with no CSP console violation |
 | `security.spec.ts` | department illustrations | served by this origin as `image/svg+xml` |

@@ -4,8 +4,9 @@
 
 The React server-side-rendered storefront of the retail-network storefront domain: home, search and category,
 product page, cart, checkout, confirmation, orders, order detail with tracking, order cancellation, and a
-shopping-assistant chat drawer (ADR 0009) that finds products, answers delivery and cart questions and proposes cart
-changes the shopper confirms with a click.
+AI shopping-assistant chat drawer (ADR 0009, ADR 0010) that finds products, answers delivery and cart questions and
+proposes cart changes the shopper confirms with a click; it says the answers are AI-generated, lets the shopper rate
+each reply, and names the wait when the BFF rate-limits the shopper.
 
 It talks to **one** backend, the [storefront-bff](https://github.com/IQVO/storefront-bff), through the relative base
 `/api/storefront`. It stores no personal data, never sees a card number (payment fields are simulated and post only a
