@@ -129,5 +129,5 @@ The server logs `storefront-web listening on :<port> (BFF <origin>)` at boot, an
 ### Slow pages
 
 - Symptom: slow first byte on dynamic pages.
-- Diagnosis: the home loader fans out one `GET /products` per busy department after `GET /categories` (`app/routes/home.tsx`), and each SSR page waits for its loader, so BFF latency is page latency. The proxy gives up after 20 s; SSR streaming aborts at 6 s (`app/entry.server.tsx`).
+- Diagnosis: the home loader fans out one `GET /products` per busy department after `GET /categories` (`app/routes/home.tsx`), and each SSR page waits for its loader, so BFF latency is page latency. The proxy gives up after 20 s (30 s for an assistant turn) with a 504; SSR streaming aborts at 6 s (`app/entry.server.tsx`).
 - Action: investigate storefront-bff and its upstream services; scaling this Deployment does not help when the BFF is the bottleneck.

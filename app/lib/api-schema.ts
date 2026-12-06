@@ -169,6 +169,13 @@ export interface paths {
      */
     post: operations["addMyAddress"];
   };
+  "/assistant/turns": {
+    /**
+     * Answer one turn of the shopping assistant
+     * @description The page sends the whole conversation (the BFF stores nothing) and gets the assistant's reply, the products it showed, the cart lines it PROPOSES and an optional hand-off link. The assistant only reads and advises through the BFF's own agent use cases (search, product, the shopper's cart from the sf_state cookie, an order id the shopper wrote, delivery ranking, reorder suggestion): it never changes a cart. A proposal becomes a cart line only when the shopper clicks it and the page calls POST /carts/{id}/lines. When the model is off or fails, the deterministic responder answers (a catalog search for the shopper's words) and source is deterministic; a model failure is never an error. The cookie is read when present and never set. Message texts are never logged. It is a safe POST: nothing is stored, so no Idempotency-Key is required and one that is sent is ignored. A body that is not this object (an unknown field, a wrong type, trailing data) answers 400 malformed-request; a transcript that breaks the rules (1 to 20 messages, roles shopper or assistant, texts of 1 to 2000 characters that are not blank, the last one the shopper's) or a malformed postalPrefix answers 422 validation-failed. The turn has its own time budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default).
+     */
+    post: operations["takeAssistantTurn"];
+  };
 }
 
 export type webhooks = Record<string, never>;
@@ -311,6 +318,63 @@ export interface components {
       tier?: "SAME_DAY" | "NEXT_DAY" | "TWO_DAY" | "STANDARD";
       /** @enum {string} */
       code: "DESTINATION_NOT_SERVED" | "ITEM_QUANTITY_NOT_AVAILABLE" | "DELIVERY_SLA_UNAVAILABLE" | "NODE_CAPACITY_EXHAUSTED" | "PAST_ORDER_DEADLINE";
+    };
+    AssistantTurnRequest: {
+      /** @description The conversation so far, oldest first; the last message is the shopper's. */
+      messages: components["schemas"]["AssistantMessage"][];
+      /** @description Optional delivery destination as a 3-character postal prefix, never an address. */
+      postalPrefix?: string;
+    };
+    AssistantMessage: {
+      /** @enum {string} */
+      role: "shopper" | "assistant";
+      /** @description Plain text; not blank, no NUL character. */
+      text: string;
+    };
+    AssistantTurn: {
+      /** @description Identifies this turn in traces (the goal id of the turn's control envelope). */
+      turnId: string;
+      /** @description Plain text, may contain line breaks; no markdown or HTML is promised. */
+      reply: string;
+      /** @description The products the turn showed, first seen first, each once. */
+      products: components["schemas"]["AssistantProduct"][];
+      /** @description Cart lines the assistant suggests. Nothing was added; the shopper confirms each with a click. */
+      proposals: components["schemas"]["CartProposal"][];
+      handoff?: components["schemas"]["AssistantHandoff"];
+      /**
+       * @description model when the model answered; deterministic when the deterministic responder did (model off or failing).
+       * @enum {string}
+       */
+      source: "model" | "deterministic";
+    };
+    AssistantProduct: {
+      /** @description The catalogItemId. */
+      id: string;
+      title: string;
+      /**
+       * Format: int64
+       * @description The effective price in minor units of currency.
+       */
+      priceMinor: number;
+      currency: string;
+      inStock: boolean;
+      purchasable: boolean;
+      imageUrl?: string;
+    };
+    CartProposal: {
+      /** @enum {string} */
+      kind: "add_to_cart";
+      productId: string;
+      title: string;
+      quantity: number;
+      reason: string;
+    };
+    /** @description A link into the storefront the turn suggests; the page owns both pages. */
+    AssistantHandoff: {
+      /** @enum {string} */
+      kind: "view_cart" | "checkout";
+      /** @enum {string} */
+      path: "/cart" | "/checkout";
     };
     OpenCheckoutRequest: {
       /** @description Defaults to the cookie's cart. */
@@ -1024,6 +1088,44 @@ export interface operations {
       400: components["responses"]["BadRequest"];
       404: components["responses"]["Problem"];
       409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      422: components["responses"]["Problem"];
+      503: components["responses"]["Problem"];
+      504: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Answer one turn of the shopping assistant
+   * @description The page sends the whole conversation (the BFF stores nothing) and gets the assistant's reply, the products it showed, the cart lines it PROPOSES and an optional hand-off link. The assistant only reads and advises through the BFF's own agent use cases (search, product, the shopper's cart from the sf_state cookie, an order id the shopper wrote, delivery ranking, reorder suggestion): it never changes a cart. A proposal becomes a cart line only when the shopper clicks it and the page calls POST /carts/{id}/lines. When the model is off or fails, the deterministic responder answers (a catalog search for the shopper's words) and source is deterministic; a model failure is never an error. The cookie is read when present and never set. Message texts are never logged. It is a safe POST: nothing is stored, so no Idempotency-Key is required and one that is sent is ignored. A body that is not this object (an unknown field, a wrong type, trailing data) answers 400 malformed-request; a transcript that breaks the rules (1 to 20 messages, roles shopper or assistant, texts of 1 to 2000 characters that are not blank, the last one the shopper's) or a malformed postalPrefix answers 422 validation-failed. The turn has its own time budget (BUDGET_ASSISTANT_TURN_MS, 25 s by default).
+   */
+  takeAssistantTurn: {
+    parameters: {
+      header?: {
+        "Idempotency-Key"?: components["parameters"]["OptionalIdempotencyKey"];
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssistantTurnRequest"];
+      };
+    };
+    responses: {
+      /** @description The assistant's answer to the shopper's last message. Nothing was stored and no cart was changed. */
+      200: {
+        headers: {
+          "Idempotency-Replayed": components["headers"]["NeverReplayed"];
+        };
+        content: {
+          "application/json": components["schemas"]["AssistantTurn"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      /** @description Never answered by this operation (a key is ignored, so it is never idempotency-key-reused); declared because the fleet REST lint requires a 409 on every POST. */
+      409: {
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
       413: components["responses"]["PayloadTooLarge"];
       422: components["responses"]["Problem"];
       503: components["responses"]["Problem"];

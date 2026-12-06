@@ -47,7 +47,7 @@ There is no data store. The Helm chart (`charts/storefront-web`) deploys one Dep
 For every request `server/index.ts` decides, in this order:
 
 1. `GET /healthz` or `/readyz`: `200 ok`, no BFF check.
-2. `/api/storefront` or `/api/storefront/*`: the stub handler when `STOREFRONT_STUB=1` (it answers every path under the prefix, with a 404 problem for unknown ones), otherwise `proxyToBff` (pinned to `BFF_URL`, 20 s timeout, 503 problem+json when unreachable, 400 for a request target that carries its own host).
+2. `/api/storefront` or `/api/storefront/*`: the stub handler when `STOREFRONT_STUB=1` (it answers every path under the prefix, with a 404 problem for unknown ones), otherwise `proxyToBff` (pinned to `BFF_URL`, 20 s timeout (30 s for an assistant turn) answering 504, 503 problem+json when unreachable, 400 for a request target that carries its own host).
 3. A file under `build/client` for GET/HEAD (`serveStatic`: immutable cache for `/assets/*`, Brotli or gzip above 1 KiB).
 4. Everything else: the React Router request listener (`createRequestListener`, `mode: "production"`) which renders the matching route.
 
@@ -95,6 +95,7 @@ The BFF sets `sf_state` (cart, shopper and last-checkout ids) as `HttpOnly; Same
 | `sf.cartId` | `localStorage` | `app/lib/cart-session.ts` | the open cart; re-validated with `GET /carts/{id}` on every use, forgotten on 404 or when not `OPEN`. Also written when `/cart` or `/checkout` is opened with `?cartId=<id>` (the BFF's MCP `continue_url`, ADR 0008): that cart is loaded, adopted and the parameter removed from the URL |
 | `sf.shopperId` | `localStorage` | `app/lib/shopper.ts` | a marker that a sign-in or registration succeeded, so `GET /carts` and `/me` are never called for an anonymous visitor (they answer 422); `/me` stays the authority |
 | `sf.checkoutId` | `sessionStorage` | `routes/checkout.tsx` | the open checkout session, resumed if still `OPEN` or `DECLINED` |
+| `sf.assistant` | `sessionStorage` (never `localStorage`) | `app/lib/assistant.ts` | the assistant transcript (at most 20 messages, oldest exchange dropped first), sent whole on every `POST /assistant/turns` because the BFF is stateless (ADR 0009) |
 | `sf_dest` | first-party cookie, `Path=/`, 30 days | `app/lib/destination.ts` | the typed ZIP and its 3-character prefix only, readable by SSR so the header chip renders without layout shift |
 
 The delivery destination is always `postalPrefixOf(zip)`: the shopper types `78701`, the BFF receives `787`.
