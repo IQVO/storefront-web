@@ -47,8 +47,8 @@ personal data persisted, strict CSP and the Lighthouse budgets.
 
 ## Consequences
 
-- Until storefront-bff's assistant PR merges and the pin is refreshed, the turn's TypeScript types are hand-written
-  in `app/lib/assistant-types.ts`; the refresh replaces them with the generated `api-schema.ts` types.
+- The turn's TypeScript types are aliases of the generated `api-schema.ts` types (pinned BFF spec, refreshed when
+  storefront-bff's assistant route merged); `app/lib/assistant-types.ts` only re-exports them.
 - Closing the tab loses the conversation; reloading the tab keeps it. Two tabs have two conversations.
 - Each turn re-sends up to 20 messages; the 2000-character cap per message bounds the request.
 - The shopper's words reach the BFF (and, in model mode, its model provider behind the BFF) but are never stored or
