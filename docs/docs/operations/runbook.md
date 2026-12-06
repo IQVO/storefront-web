@@ -14,7 +14,7 @@ Storefront Web is the retail network's shopper-facing storefront: a React 19 ser
 One `web` Deployment (`charts/storefront-web/templates/deployment.yaml`, 1 replica by default) runs `node server/index.ts` (the image's `CMD`, root `Dockerfile`): one process that, on `PORT` (default 3000):
 
 - answers `GET /healthz` and `GET /readyz` itself (any path equal to either, any method),
-- proxies `/api/storefront` and `/api/storefront/*` to the BFF (`server/proxy.ts`), so the browser only ever sees the relative base `/api/storefront`. The upstream scheme, host and port come from `BFF_URL` alone; only the path and query of the incoming request are forwarded, and a request target with its own authority is refused with `400 /problems/invalid-request-target` (SSRF guard),
+- proxies `/api/storefront` and `/api/storefront/*` to the BFF (`server/proxy.ts`), so the browser only ever sees the relative base `/api/storefront`. The upstream scheme, host and port come from `BFF_URL` alone; only the path and query of the incoming request are forwarded, and a request target with its own authority is refused with `400 /problems/invalid-request-target` (SSRF guard), and `X-Forwarded-For` is rewritten to the one client address the BFF's assistant rate limit keys on (ADR 0010),
 - serves the static client assets from `build/client` (GET and HEAD only; fingerprinted `/assets/*` are `immutable`, the rest `max-age=300`, Brotli or gzip above 1 KiB),
 - hands everything else to the React Router SSR handler, which streams HTML with a per-request CSP nonce (`app/entry.server.tsx`, `app/csp.ts`).
 
@@ -29,7 +29,7 @@ Graceful shutdown: `SIGTERM`/`SIGINT` close the listener and exit once connectio
 | Dependency | Used for | Source |
 |---|---|---|
 | storefront-bff (REST) | every SSR loader call and the in-server `/api/storefront` proxy; the **only** backend | chart value `config.bffUrl` (in-cluster e.g. `http://storefront-bff.warehouse-systems.svc.cluster.local:8080`) |
-| Web gateway | exposure: `/` to this Service, `/api/storefront` to the BFF | outside this chart |
+| Web gateway | exposure: the storefront host (every path) to this Service; the BFF is reached pod to pod at `BFF_URL` | outside this chart |
 
 There is no other dependency. `BFF_URL` is read on the Node server only (`app/lib/api.server.ts`); it never reaches the client bundle, which the `no-network-url-in-bundle` CI job proves.
 

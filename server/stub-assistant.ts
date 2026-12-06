@@ -7,10 +7,24 @@ import { isMalformed, ok, problem, unknownField, type Ctx, type Reply } from "./
 // a stateless turn over the client's transcript. The request is decoded strictly (unknown field or a
 // wrong JSON type: 400 malformed-request; transcript rules: 422 validation-failed), and the answer
 // comes from the stub catalogue with source "deterministic". Nothing is stored, the key is optional.
+// POST /assistant/feedback (BFF ADR 0011) is decoded as strictly and answers 202 with no body.
 const MAX_MESSAGES = 20;
 const MAX_TEXT = 2000;
 const MAX_PRODUCTS = 6;
 const PREFIX = /^[A-Za-z0-9]{3}$/;
+const TURN_ID = /^turn-[0-9a-f]{24}$/;
+const REASONS = ["wrong_product", "wrong_price_or_delivery", "unhelpful", "unsafe", "other"];
+
+/**
+ * Stub-only trigger for the BFF's 429 (ADR 0011): a turn whose last shopper message is exactly this text is refused
+ * as rate-limited with Retry-After, so the e2e journey can show the drawer's wait message deterministically.
+ */
+export const RATE_LIMIT_PROBE = "stub: rate limit probe";
+export const PROBE_RETRY_AFTER_SECONDS = 2;
+const rateLimited = (): Reply => ({
+  ...problem(429, "rate-limited", "Too many assistant requests from this client", "retry after the number of seconds in Retry-After"),
+  headers: { "Retry-After": String(PROBE_RETRY_AFTER_SECONDS) },
+});
 const STOP = new Set(["the", "and", "for", "find", "show", "need", "want", "with", "under", "below", "less", "than", "over", "about", "some", "any", "what", "whats", "when", "where", "would", "will", "could", "can", "does", "how", "much", "arrive", "arrives", "deliver", "delivery", "delivered", "ship", "shipping", "get", "buy", "add", "please", "you", "your", "have", "has", "there", "this", "that", "looking", "like", "cheap", "price", "cost", "one", "two", "item", "items"]);
 
 const malformedRequest = (detail: string) => problem(400, "malformed-request", "Malformed request", detail);
@@ -78,8 +92,11 @@ function cartReply(ctx: Ctx): string {
   return `Your cart has ${lines.reduce((n, l) => n + l.quantity, 0)} item(s):\n${rows.join("\n")}`;
 }
 
+/** A turn id in the shape the BFF mints (turn- and 24 lower-case hex digits), from the stub's counter. */
+const turnId = (ctx: Ctx): string => `turn-${Number(nextId(ctx.store, "t").slice(2)).toString(16).padStart(24, "0")}`;
+
 function answer(ctx: Ctx, text: string, prefix: string | undefined) {
-  const base = { turnId: nextId(ctx.store, "turn"), products: [] as unknown[], proposals: [] as unknown[], source: "deterministic" as const };
+  const base = { turnId: turnId(ctx), products: [] as unknown[], proposals: [] as unknown[], source: "deterministic" as const };
   const lower = text.toLowerCase();
   if (/\bcheck ?out\b/.test(lower)) return { ...base, reply: "You can review your order and pay at checkout.", handoff: { kind: "checkout", path: "/checkout" } };
   if (/\b(cart|basket)\b/.test(lower)) return { ...base, reply: cartReply(ctx), handoff: { kind: "view_cart", path: "/cart" } };
@@ -101,10 +118,26 @@ function answer(ctx: Ctx, text: string, prefix: string | undefined) {
   };
 }
 
+/** POST /assistant/feedback (AssistantFeedbackRequest): strict decode, 202 with no body; nothing is stored. */
+function feedback(body: Record<string, unknown>): Reply {
+  if (isMalformed(body)) return malformedRequest("request body must be a JSON object");
+  const extra = unknownField(body, ["turnId", "rating", "reason"]);
+  if (extra) return extra;
+  const { turnId: id, rating, reason } = body;
+  if ([id, rating, reason].some((v) => v !== undefined && typeof v !== "string")) return malformedRequest("json: turnId, rating and reason must be strings");
+  if (typeof id !== "string" || !TURN_ID.test(id)) return invalid("turnId must be turn- and 24 lower-case hex digits");
+  if (rating !== "up" && rating !== "down") return invalid("rating must be up or down");
+  if (reason !== undefined && !REASONS.includes(reason as string)) return invalid(`reason must be one of ${REASONS.join(", ")}`);
+  return { status: 202 };
+}
+
 export function assistantRoutes(ctx: Ctx): Reply | null {
-  if (ctx.path !== "/assistant/turns") return null;
+  if (ctx.path !== "/assistant/turns" && ctx.path !== "/assistant/feedback") return null;
   if (ctx.method !== "POST") return problem(405, "method-not-allowed", "Method not allowed");
+  if (ctx.path === "/assistant/feedback") return feedback(ctx.body);
   const req = decode(ctx.body);
   if ("status" in req) return req;
-  return ok(answer(ctx, req.messages.at(-1)?.text ?? "", req.postalPrefix));
+  const last = req.messages.at(-1)?.text ?? "";
+  if (last.trim() === RATE_LIMIT_PROBE) return rateLimited();
+  return ok(answer(ctx, last, req.postalPrefix));
 }
