@@ -6,7 +6,7 @@ import { newStore } from "./stub-state.ts";
 
 const BASE = "/api/storefront";
 /** Safe POSTs (OptionalIdempotencyKey): nothing is stored, so a key is neither required nor checked. */
-const SAFE_POSTS = new Set(["/assistant/turns"]);
+const SAFE_POSTS = new Set(["/assistant/turns", "/assistant/feedback"]);
 
 /** The origin the browser used, so stub media URLs are absolute on this host like live product content. */
 function originOf(req: IncomingMessage): string {
@@ -27,8 +27,15 @@ export function createStubHandler(): (req: IncomingMessage, res: ServerResponse)
     const keyed = (ctx.method === "POST" || ctx.method === "PATCH") && !SAFE_POSTS.has(path);
     const keyProblem = !keyed ? null : typeof key !== "string" || key === "" ? problem(400, "idempotency-key-required", "Idempotency-Key header is required") : /^[\x20-\x7e]{1,128}$/.test(key) ? null : problem(400, "idempotency-key-invalid", "Idempotency-Key must be 1-128 printable ASCII characters");
     const reply = keyProblem ?? productRoutes(ctx) ?? cartRoutes(ctx) ?? checkoutRoutes(ctx) ?? orderRoutes(ctx) ?? accountRoutes(ctx) ?? assistantRoutes(ctx) ?? problem(404, "resource-not-found", "Resource not found");
-    const headers: Record<string, string | string[]> = { "Content-Type": reply.type ?? "application/json", "Cache-Control": "no-store" };
+    const headers: Record<string, string | string[]> = { "Content-Type": reply.type ?? "application/json", "Cache-Control": "no-store", ...reply.headers };
     if (Object.keys(ctx.setState).length > 0) headers["Set-Cookie"] = stateCookie({ ...state, ...ctx.setState });
+    // 202 Accepted (POST /assistant/feedback) carries no body, like the BFF.
+    if (reply.status === 202 && reply.body === undefined) {
+      delete headers["Content-Type"];
+      res.writeHead(reply.status, headers);
+      res.end();
+      return true;
+    }
     res.writeHead(reply.status, headers);
     res.end(JSON.stringify(reply.body ?? null));
     return true;

@@ -11,7 +11,7 @@ import { cartView, nextId, type Store, type StubCart } from "./stub-state.ts";
 const BASE = "/api/storefront";
 interface Ctx { store: Store; method: string; path: string; url: URL; origin: string; body: Record<string, unknown>; state: State; setState: Partial<State> }
 interface State { c?: string; s?: string; k?: string }
-interface Reply { status: number; body?: unknown; type?: string }
+interface Reply { status: number; body?: unknown; type?: string; headers?: Record<string, string> }
 
 const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const problem = (status: number, slug: string, title: string, detail?: string): Reply => ({
