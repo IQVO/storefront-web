@@ -12,9 +12,9 @@ export function postalPrefixOf(postalCode: string): string {
   return normalised.length >= PREFIX_LENGTH ? normalised.slice(0, PREFIX_LENGTH) : "";
 }
 
-/** The ZIP as the shopper typed it, reduced to postal-code characters (kept for display only). */
+/** The ZIP as the shopper typed it, reduced to postal-code characters (kept for display only). Trimmed after the cut too, so cleaning twice changes nothing. */
 export function cleanZip(zip: string): string {
-  return zip.toUpperCase().replace(/[^A-Z0-9 -]/g, "").trim().slice(0, 10);
+  return zip.toUpperCase().replace(/[^A-Z0-9 -]/g, "").trim().slice(0, 10).trim();
 }
 
 export interface Destination {
