@@ -9,7 +9,8 @@ export const TIER_LABEL: Record<Tier, string> = {
   CONSOLIDATED: "Consolidated Delivery",
 };
 
-export const tierLabel = (t: string): string => TIER_LABEL[t as Tier] ?? t;
+// Own keys only: a plain object also answers "constructor", "toString", ... with a function from Object.prototype.
+export const tierLabel = (t: string): string => (Object.hasOwn(TIER_LABEL, t) ? TIER_LABEL[t as Tier] : t);
 
 export interface PromiseOption {
   tier: Tier;
@@ -66,7 +67,7 @@ export function chargeText(o: Pick<PromiseOption, "chargeMinor" | "currency">, f
 }
 
 const TIER_SPEED: Record<string, number> = { SAME_DAY: 0, NEXT_DAY: 1, TWO_DAY: 2, STANDARD: 3, CONSOLIDATED: 4 };
-const speedOf = (tier: string): number => TIER_SPEED[tier] ?? Object.keys(TIER_SPEED).length;
+const speedOf = (tier: string): number => (Object.hasOwn(TIER_SPEED, tier) ? (TIER_SPEED[tier] as number) : Object.keys(TIER_SPEED).length);
 
 /**
  * The offers worth showing in one shipment group. The network quotes every tier from the one fastest path it
