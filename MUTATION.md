@@ -59,9 +59,9 @@ in-process (the vitest runner uses worker threads, where Intl keeps its zone); `
 | `mutation-weekly.yml`, Sundays 05:00 UTC and on demand | `npx stryker run --force` on develop, saves the result under the develop cache key (every shard's fallback) | `thresholds.break`; a scheduled failure opens the `harness:red` issue |
 
 Why shards: a cold run of all 2057 mutants is about 9 minutes locally and was measured at 18 to 26 minutes while the
-laptop was also busy; a GitHub runner is slower, and the first run of a PR has no develop baseline yet. Four shards
-(the BFF client `api.ts`/`queries.ts`, which nearly every page test covers; the model-tested session modules; the
-other `app/` modules; the server) keep that first run inside 30 minutes.
+laptop was also busy. The first run of this PR (cold, no develop baseline) took 1.5 (client), 3.8 (session), 5.2
+(lib) and 4.5 (server) minutes per shard on GitHub runners, total score 88.72 as locally. One job would likely fit
+the 30-minute budget too; the shards keep the margin as the tests grow.
 
 ## Score
 
