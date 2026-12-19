@@ -189,7 +189,8 @@ describe("page components", () => {
     mount(Checkout, { shopper, session: null, cart: readyCart, products: { i1: { title: "Kettle" } } });
     expect(await screen.findByRole("heading", { name: "Checkout (1 item)" })).toBeInTheDocument();
     expect(document.querySelector<HTMLInputElement>('#address-form input[name="cartId"]')?.value).toBe("c1");
-    expect(window.location.search).toBe("?x=1");
+    // the strip runs in a mount effect: it can land after the heading is found on a loaded runner
+    await waitFor(() => expect(window.location.search).toBe("?x=1"));
   });
   it("checkout asks for a delivery address first as radio cards", async () => {
     mount(Checkout, { shopper, session: null, cart: readyCart, products: { i1: { title: "Kettle" } } });
