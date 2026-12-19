@@ -11,11 +11,28 @@ export const FC_RUNS: number = (() => {
   return Number.isInteger(n) && n > 0 ? n : 200;
 })();
 
+/**
+ * Seed of every property under StrykerJS (`npm run test:mutation`; Stryker sets STRYKER_MUTATOR_WORKER in its
+ * workers). `@fast-check/vitest` names a property test "<label> (with seed=<seed>)": with a random seed the name
+ * differs between Stryker's dry run and each mutant run, Stryker's per-test filter then matches nothing and every
+ * `it.prop` is silently skipped, so the mutants it would kill survive. A fixed seed keeps the names stable.
+ * `FC_SEED` replays a failure outside Stryker.
+ */
+export const STRYKER_SEED = 20261219;
+
+export const FC_SEED: number | undefined = (() => {
+  const raw = process.env["FC_SEED"] || (process.env["STRYKER_MUTATOR_WORKER"] === undefined ? undefined : String(STRYKER_SEED));
+  const n = Number(raw);
+  return raw !== undefined && Number.isInteger(n) ? n : undefined;
+})();
+
+const seeded = (numRuns: number): { numRuns: number; seed?: number } => (FC_SEED === undefined ? { numRuns } : { numRuns, seed: FC_SEED });
+
 /** The parameters every property passes: `it.prop([...], P)(name, fn)` or `fc.assert(prop, P)`. */
-export const P = { numRuns: FC_RUNS };
+export const P = seeded(FC_RUNS);
 
 /** Runs for the stateful (model-based) properties: one case is a whole command sequence. */
-export const P_STATEFUL = { numRuns: FC_RUNS };
+export const P_STATEFUL = seeded(FC_RUNS);
 
 // --- shared arbitraries (domain-shaped data, never random DOM) -----------------------------------------
 
