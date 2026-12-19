@@ -15,10 +15,20 @@ const anyZone = fc.oneof(knownZoneArb, fc.string({ maxLength: 20 }), fc.constant
 const fixedOffset = fc.integer({ min: -14, max: 12 }).map((n) => ({ zone: `Etc/GMT${n > 0 ? "+" : "-"}${Math.abs(n)}`, hours: -n }));
 const withDate = (iso: string) => new Date(iso);
 
+// The oracles below build their own Intl.DateTimeFormat. One per generated case holds ~15 KB of native ICU memory that
+// V8 does not count when deciding to collect (GBs at FC_RUNS=50000), so one per (locale, zone) is reused: same oracle.
+const oracles = new Map<string, Intl.DateTimeFormat>();
+function oracle(locale: string, timeZone: string): Intl.DateTimeFormat {
+  const k = `${locale}|${timeZone}`;
+  let f = oracles.get(k);
+  if (f === undefined) oracles.set(k, (f = new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })));
+  return f;
+}
+
 describe("dates: zones (properties)", () => {
   it.prop([anyZone], P)("zoneFor always yields a zone this runtime can format in, and is idempotent", (tz) => {
     const z = zoneFor(tz);
-    expect(() => new Intl.DateTimeFormat("en-US", { timeZone: z })).not.toThrow();
+    expect(() => oracle("en-US", z)).not.toThrow();
     expect(zoneFor(z)).toBe(z);
   });
 
@@ -106,6 +116,6 @@ describe("dates: formatting (properties)", () => {
 /** The local calendar day of an instant, by a route that does not use the code under test. */
 function sameLocalDay(a: string, b: string, tz: string | null | undefined): boolean {
   const z = zoneFor(tz);
-  const key = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: z, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  const key = (iso: string) => oracle("en-CA", z).format(new Date(iso));
   return key(a) === key(b);
 }

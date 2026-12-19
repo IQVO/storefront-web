@@ -11,7 +11,7 @@ states what must hold for **all** inputs, the examples pin the cases someone car
 | `npm test` | everything, properties included | 200 (default) |
 | `npm run test:prop` | only `*.prop.test.*` | `FC_RUNS` (default 200) |
 | `FC_RUNS=2000 npm run test:prop` | CI job `prop-fuzz` | 2000 |
-| `FC_RUNS=50000 npm run test:prop` | `fuzz-nightly.yml` (daily 03:30 UTC, `workflow_dispatch` input `runs`) | 50000 (about 3 minutes) |
+| `FC_RUNS=50000 npm run test:prop` | `fuzz-nightly.yml` (daily 03:30 UTC, `workflow_dispatch` input `runs`) | 50000 (about 5 minutes, peak about 1 GB per worker) |
 | `npm run test:mutation` | StrykerJS over the same tests (CI `mutation-shard` + `mutation`, `mutation-weekly.yml`; see MUTATION.md) | 200, seed fixed |
 
 `FC_SEED=<n>` replays a failure with that seed; under StrykerJS the seed is fixed (`STRYKER_SEED` in `app/test/fc.ts`)
@@ -26,6 +26,17 @@ opens or comments on the `harness:red` issue (`scripts/harness/red_issue.py fuzz
 never blocks a PR; the PR job `prop-fuzz` does.
 
 Authoring notes (each cost a wrong green once):
+
+- **Memory at high `FC_RUNS`.** The first nightly was killed by the runner (exit 143, no test failure): at 10000 cases
+  `promise.prop` peaked at 24.3 GB and `dates.prop` at 21.0 GB, `action-id.prop` at 1.9 GB (50000: V8 heap OOM). Two causes,
+  both measured (200000 `new Intl.DateTimeFormat` in a bare node loop: 2.9 GB RSS and 33 s, against 70 MB and 0.6 s
+  with one formatter per zone). (1) An `Intl.DateTimeFormat` keeps ~15 KB of native ICU state that V8 does not count
+  when it decides to collect, so a formatter built per call (`dates.ts` did, and `promiseDate` runs inside `promise`)
+  or per generated case (oracles in `dates.prop.test.ts`) grows without bound: reuse one per (options, zone), never
+  build one per case. (2) A hook rendered per case keeps its container in `document.body` until the end of the test
+  (`unmount()` does not remove it): call `cleanup()` per case. No property was capped or loosened; if a future property
+  is inherently heavy, cap it with a documented per-property `numRuns`, not by lowering `FC_RUNS`.
+  Check: `FC_RUNS=50000 /usr/bin/time -l npm run test:prop` (macOS) or `-v` (Linux), max RSS under 3 GB per process.
 
 - Bounded generators need `size: "max"` (`fc.string({ maxLength: 16, size: "max" })`). By default fast-check keeps a
   bounded string far shorter than its bound, which hid the 10-character and 2000-character edges of `cleanZip` and
@@ -136,3 +147,7 @@ browser (one in-flight cart creation) would change the click flow: a product dec
 change, so not killable): lower-casing the ZIP inside the cookie (the reader upper-cases again) and `\d+` -> `\d*` in
 `paramsFromUrl` (empty values are already `undefined`). The `plain()` space normalisation is a no-op on this machine's ICU, so its
 property simulates an ICU that emits U+202F / U+00A0 and fails without `plain()`.
+
+The `dates.ts` formatter cache (memory fix, above) was mutation-checked too: leaving the zone out of the cache key, leaving the
+options out of it, and dropping the date-only-is-UTC rule each fail `dates.test.ts` / `dates.prop.test.ts` / `promise.prop.test.ts`
+(8, 12 and 2 tests at `FC_RUNS=500`).
