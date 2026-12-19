@@ -37,6 +37,9 @@ Authoring notes (each cost a wrong green once):
   (`unmount()` does not remove it): call `cleanup()` per case. No property was capped or loosened; if a future property
   is inherently heavy, cap it with a documented per-property `numRuns`, not by lowering `FC_RUNS`.
   Check: `FC_RUNS=50000 /usr/bin/time -l npm run test:prop` (macOS) or `-v` (Linux), max RSS under 3 GB per process.
+  Rule (2) also applies to the wave-2 model test `action-id.model.prop.test.tsx`, which landed after the first fix and
+  called `hook.unmount()` per case: 1.6 GB at 10000 cases (linear), the remaining nightly memory hog; it now calls
+  `cleanup()` in `finally` per case (0.49 GB at 10000).
 
 - Bounded generators need `size: "max"` (`fc.string({ maxLength: 16, size: "max" })`). By default fast-check keeps a
   bounded string far shorter than its bound, which hid the 10-character and 2000-character edges of `cleanZip` and
