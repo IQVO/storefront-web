@@ -106,6 +106,32 @@ jobs:
         if: github.event_name != 'pull_request' || github.base_ref != 'develop'
         run: npx --yes oxlint@1.90.0 -c .oxlintrc.file-length.json . || true
 
+  # Property-based tests (fast-check, *.prop.test.*; see PBT.md). `npm test` already runs them at 200 cases per
+  # property; this job runs only them at 2000, and keeps the output (it carries the seed and the shrunk
+  # counterexample of a failure). The nightly (fuzz-nightly.yml) goes to 50000.
+  prop-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      - name: Property tests at 2000 cases
+        env:
+          FC_RUNS: "2000"
+        run: |
+          set -o pipefail
+          npm run test:prop 2>&1 | tee prop-fuzz.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: prop-fuzz-output
+          path: prop-fuzz.log
+          if-no-files-found: ignore
+
   # Required sensor: the client bundle reaches no backend except /api/storefront.
   no-network-url-in-bundle:
     runs-on: ubuntu-latest

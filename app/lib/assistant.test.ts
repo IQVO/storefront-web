@@ -52,6 +52,12 @@ describe("assistant transcript", () => {
     expect(cleanText("a\u0000b")).toBe("ab");
   });
 
+  it("is trimmed also when the 2000-character cut lands on a space (regression: property-based counterexample)", () => {
+    const cut = cleanText(`${"x".repeat(1999)} y`);
+    expect(cut).toBe("x".repeat(1999));
+    expect(cleanText(cut)).toBe(cut);
+  });
+
   it("links only the two hand-offs the contract names", () => {
     expect(handoffLink(turn({ kind: "view_cart", path: "/cart" }))).toEqual({ to: "/cart", label: "View cart" });
     expect(handoffLink(turn({ kind: "checkout", path: "/checkout" }))).toEqual({ to: "/checkout", label: "Go to checkout" });

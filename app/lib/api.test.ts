@@ -59,6 +59,16 @@ describe("api", () => {
     expect(query({})).toBe("");
   });
 
+  it("never lets an id climb out of its path segment: dot segments are sent as literal text (regression)", () => {
+    // Property-based counterexample "..": new URL("/api/storefront/carts/../lines") resolves to /api/storefront/lines.
+    for (const id of [".", ".."]) {
+      const path = new URL(`${API_BASE}/carts/${seg(id)}/lines`, "http://x.test").pathname;
+      expect(path.split("/")).toHaveLength(`${API_BASE}/carts/x/lines`.split("/").length);
+      expect(path.startsWith(`${API_BASE}/carts/`)).toBe(true);
+    }
+    expect(seg("..a")).toBe("..a");
+  });
+
   it("gives every call a deadline signal, overridable via timeoutMs", async () => {
     let seen: AbortSignal | null | undefined;
     const f = vi.fn().mockImplementation((_url: RequestInfo | URL, init?: RequestInit) => {
