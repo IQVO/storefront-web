@@ -12,7 +12,6 @@ states what must hold for **all** inputs, the examples pin the cases someone car
 | `npm run test:prop` | only `*.prop.test.*` | `FC_RUNS` (default 200) |
 | `FC_RUNS=2000 npm run test:prop` | CI job `prop-fuzz` | 2000 |
 | `FC_RUNS=50000 npm run test:prop` | `fuzz-nightly.yml` (daily 03:30 UTC, `workflow_dispatch` input `runs`) | 50000 (about 5 minutes, peak about 1 GB per worker) |
-| `FC_RUNS=50000 npm run test:prop` | `fuzz-nightly.yml` (daily 03:30 UTC, `workflow_dispatch` input `runs`) | 50000 (about 3 minutes) |
 | `npm run test:mutation` | StrykerJS over the same tests (CI `mutation-shard` + `mutation`, `mutation-weekly.yml`; see MUTATION.md) | 200, seed fixed |
 
 `FC_SEED=<n>` replays a failure with that seed; under StrykerJS the seed is fixed (`STRYKER_SEED` in `app/test/fc.ts`)
