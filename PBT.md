@@ -12,6 +12,10 @@ states what must hold for **all** inputs, the examples pin the cases someone car
 | `npm run test:prop` | only `*.prop.test.*` | `FC_RUNS` (default 200) |
 | `FC_RUNS=2000 npm run test:prop` | CI job `prop-fuzz` | 2000 |
 | `FC_RUNS=50000 npm run test:prop` | `fuzz-nightly.yml` (daily 03:30 UTC, `workflow_dispatch` input `runs`) | 50000 (about 3 minutes) |
+| `npm run test:mutation` | StrykerJS over the same tests (CI `mutation-shard` + `mutation`, `mutation-weekly.yml`; see MUTATION.md) | 200, seed fixed |
+
+`FC_SEED=<n>` replays a failure with that seed; under StrykerJS the seed is fixed (`STRYKER_SEED` in `app/test/fc.ts`)
+so `it.prop` test names stay stable between Stryker's dry run and its mutant runs.
 
 `app/test/fc.ts` reads `FC_RUNS` (`P` for plain properties, `P_STATEFUL` for command sequences) and holds the shared
 domain arbitraries. `vitest.config.ts` lifts the 5 s test timeout when `FC_RUNS > 1000`.
@@ -74,10 +78,55 @@ checks"), the property failed and shrank, and the code was restored. Two mutants
 - `contentSecurityPolicy(nonce)` interpolates the nonce unvalidated; safe only because the one caller passes `newNonce()`. The property uses base64 nonces.
 - A request target the server cannot parse (`/\`) or a malformed `%` escape in a static path answers **500** (caught in `server/index.ts`), not 400.
 
+## Model-based coverage (wave 2, fleet standard section 2)
+
+Every logic module sorted into the standard's classes. Class A (stateful) modules each have a model-based test with
+`fc.commands` + `fc.modelRun` / `fc.asyncModelRun`: one Command class (or labelled command) per operation with
+`check()`/`run()`/`toString()`, illegal operations asserting the documented rejection and an unchanged state,
+postconditions on every answer, invariants after every command, and generator coverage: `app/test/modelCoverage.ts`
+counts every command and every interesting state across the runs and FAILS the test when one was never reached
+(`fc.statistics` only prints). Model tests use plain `it` + `fc.assert(..., P_STATEFUL)` so the coverage assertion runs
+after the property and the test name never carries a seed (StrykerJS, see MUTATION.md).
+
+| Module | Class | Test | Model / what is checked |
+|---|---|---|---|
+| `app/lib/cart-session.ts` (remembered cart id, `currentCart`, `addToCart`) | A | `cart-session.prop.test.ts` | async model over an in-memory fake BFF: adds, reads, sign-in/out, server-only session expiry, cleared storage, forgotten/stale ids, cart ordered or expired elsewhere, outages (illegal: every call rejects, nothing changes). Conservation, no second cart while one is reachable, the cart used is the remembered one else the first listed, reading never creates; 12 commands + 6 states reached. Plus a **`fc.scheduler` race property**: 2-4 concurrent adds with the BFF's answers released in every order: every unit lands exactly once on an open cart and the browser remembers a used cart (Observation below) |
+| `app/lib/shopper.ts` (session marker, `currentShopper`) | A | `shopper.model.prop.test.ts` | model = stored marker + storage availability: `/me` 200/404/422/outage (outage illegal for the marker: thrown, marker kept), remember, forget, cleared storage, storage unavailable and back; the marker always equals the model, local commands never call the BFF |
+| `app/lib/action-id.ts` (`useActionId`, `useRenewedActionId`) | A | `action-id.model.prop.test.tsx` | `renderHook` + commands Current/Reset/Rerender: retry reuses the key, reset renews it, no key ever reused, the hook object is stable across renders; Result(failure/success/same success): renewed exactly on a new truthy result. (Wave-1 array walks in `action-id.prop.test.ts` kept.) |
+| `app/lib/assistant.ts` (transcript store in sessionStorage) | A | `assistant.model.prop.test.ts` | model = the transcript a reload must show, capped by an **independent oracle** (longest suffix of at most 20 that opens with the shopper): append shopper/reply, rate a reply, clear, reload, planted values from another version (valid entries mixed with junk and unknown feedback, which this version must drop or sanitise), storage full (writes swallowed, history unchanged), storage freed. Invariants: bounded, opens with the shopper, the turn request is within the contract |
+| `server/stub*.ts` cart, checkout, orders, accounts (the BFF double for e2e/Lighthouse/`start:stub`) | A | `server/stub.model.prop.test.ts` | 24 commands over the routes (plus three checkout journeys: pay now, in doubt, two tabs) (no socket, cookie state carried): create cart, add/set/remove line (0, 1, 98, 99, 100, unknown item, unknown cart), destination (served, unserved, empty), quote, select (current, unavailable, stale), register (duplicate e-mail, case-blind), sign-in/out, open checkout (not signed in, not ready, unknown address), confirm (ok, decline, timeout, card number), poll, cancel (empty reason), observe. Illegal: closed cart (409 cart-closed, unchanged), stale selection (409), checkout of a not-ready cart (409), card data (422, no order). Every cart answer equals the model cart (lines, version, owner, selection, items total, readiness); `GET /carts` and `/orders` equal the model; one cart is ordered at most once (**finding 6**), a cart changed after checkout opened is re-quoted, not placed (**finding 7**); session and order views equal the model; 20 states reached. Half the runs start from a ready, signed-in cart (warm-up through the same checked commands) so checkout states are reached |
+| `app/components/Session.tsx`, `AssistantDrawer.tsx`, `routes/cart.tsx`, `routes/checkout.tsx` | A (UI glue) | example tests (`components.test.tsx`, `AssistantDrawer.test.tsx`, `actions.test.ts`, `pages*.test.tsx`) + Playwright | their state is the modules above (marker, transcript, cart session) plus React `useState`; not model-tested (DOM sequences of random data are ruled out by wave 1). A gap, written down |
+| `cart-link`, `destination`, `search-params`, `money`, `order-status`, `promise`, `departments`, `dates`, `checkout`, `payment`, `action-result`, `api`, `csp`, `server/proxy`, `server/static` | B / D | wave-1 `*.prop.test.ts` (table above) + wave-2 example tests pinning exact contracts (`csp.test.ts`, `api.contract.test.ts`, `api.server.test.ts`, `static.headers.test.ts`) | Hughes kinds as listed above; decoders of untrusted input (`readTranscript`, `readDestination`, `paramsFromUrl`, problem/`Retry-After` parsing, `clientAddress`, static paths) are fuzzed by their totality properties |
+| `types.ts`, `assistant-types.ts`, `api-schema.ts` (generated), `routes.ts`, `entry.*.tsx`, `root.tsx`, `cart-events.ts`, `server/index.ts`, `server/fixtures.ts` | E | - | types, generated code, wiring, constants; `cart-events` is one `dispatchEvent` (example tests) |
+
+Every new model property was hand-mutated (13 mutants, script kept outside the repo: dropped `forgetCartId`, dropped remember after create, closed
+cart treated as open, 404 not forgetting the shopper, success not remembering, `reset()` not renewing, renewal on any
+defined result, cap off by one, unknown feedback kept, no 99 clamp, selection kept after a change, checkout of a
+closed cart, repeated confirmation placing again): each failed with a shrunk counterexample, then the code was restored.
+
+Finding 6 (fixed in its own commit, regression tests in `server/stub-commerce.test.ts`): **the stub BFF ordered one
+cart twice.** It opened a checkout session for a `CHECKED_OUT` cart, and a second session of a cart already ordered
+through another session confirmed and placed a second order. Shrunk counterexample: ready cart, `OpenCheckout`,
+`Confirm(tok_visa)`, `OpenCheckout` -> 201. Now: 409 `cart-not-ready` for a cart that is not open, 409 `cart-closed`
+for confirming such a session, and an in-doubt (`PLACING`) placement of such a cart polls to `EXPIRED`. Only the stub
+changed; the web app and the pinned contract did not.
+
+Finding 7 (fixed in its own commit, regression test in the same file): **the stub placed an order from a cart edited
+after its checkout opened**, with the new lines, the session's old total and no promise group. Shrunk
+counterexample: ready cart, `OpenCheckout`, `Confirm(tok_timeout)`, `Poll`, `AddLine(kettle, 1)`, `Poll`. Now the
+session records the cart version it priced, and placing a changed cart answers `REQUOTE_REQUIRED` (a state the web
+already explains to the shopper) and places nothing.
+
+Observation (not changed): **two concurrent first "Add to cart" clicks create two carts.** With no remembered cart
+(or none listable), both `addToCart` calls see "no cart" and each `POST /carts`; every unit still lands exactly once
+(property), and the browser remembers the cart of the last answer, so the other cart's items are not shown until the
+shopper signs in and the BFF lists both. The race property asserts the generator reaches it. Serialising adds in the
+browser (one in-flight cart creation) would change the click flow: a product decision, not fixed silently.
+
 ## Not covered, and why
 
 - `app/routes/*` loaders/actions/components and `app/components/*`: they are React/router glue over the functions above, and the brief rules out DOM snapshots of random data. Covered by the existing example tests and Playwright.
-- `server/stub*.ts`: the in-memory BFF double for local runs and e2e; its own contract tests exist (`server/stub.test.ts`).
+- `server/stub*.ts` product search, delivery fixtures and the assistant double: the in-memory BFF double for local runs and e2e; its own contract tests exist (`server/stub.test.ts`). Its cart, checkout, order and account routes are model-tested (wave 2, above).
 - `app/lib/api-schema.ts`: generated; `check:api` guards drift.
 - `server/proxy.ts` `proxyToBff` streaming (sockets, timeouts): covered by the real-socket example tests in `proxy.test.ts`; only the pure parts (`clientAddress`, `upstreamTimeoutMs`) are properties.
 
