@@ -350,6 +350,8 @@ jobs:
       - pinned-contracts
       - file-length
       - prop-fuzz
+      - mutation-shard
+      - mutation
       - no-network-url-in-bundle
       - lighthouse-budgets
       - e2e
