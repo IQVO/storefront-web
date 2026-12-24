@@ -33,6 +33,8 @@ describe("delivery promise selection", () => {
   it("labels tiers and charges", () => {
     expect(tierLabel("NEXT_DAY")).toBe("Next-Day Delivery");
     expect(tierLabel("OTHER")).toBe("OTHER");
+    // Regression (property-based counterexample "constructor"): a name on Object.prototype is not a tier.
+    for (const t of ["constructor", "toString", "valueOf", "__proto__", "hasOwnProperty"]) expect(tierLabel(t)).toBe(t);
     expect(chargeText({ chargeMinor: 0, currency: "USD" }, formatMinor)).toBe("FREE");
     expect(chargeText({ chargeMinor: 499, currency: "USD" }, formatMinor)).toBe("$4.99");
     expect(chargeText({ chargeMinor: null, currency: "USD" }, formatMinor)).toBeNull();
@@ -94,5 +96,10 @@ describe("hiding delivery options another option beats", () => {
   it("always leaves at least one offer", () => {
     expect(tiers([offer("NEXT_DAY", "2026-12-06")])).toEqual(["NEXT_DAY"]);
     expect(tiers([])).toEqual([]);
+  });
+
+  it("ranks a tier named like an Object.prototype member as unknown, not as a function (regression)", () => {
+    const os = [offer("STANDARD", "2026-12-06"), { ...offer("STANDARD", "2026-12-06", "o-odd"), tier: "constructor" as QuotedOffer["tier"] }];
+    expect(hideDominatedOffers(os, () => 599).map((o) => o.offerId)).toEqual(["o-STANDARD"]);
   });
 });

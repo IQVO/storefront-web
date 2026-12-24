@@ -89,8 +89,8 @@ export function writeTranscript(entries: ChatEntry[]): void {
 
 export const clearTranscript = (): void => store()?.removeItem(TRANSCRIPT_KEY);
 
-/** The shopper's typed text as the BFF accepts it: no NUL character, trimmed, at most 2000 characters. */
-export const cleanText = (text: string): string => Array.from(text.replaceAll("\u0000", "").trim()).slice(0, MAX_TEXT).join("");
+/** The shopper's typed text as the BFF accepts it: no NUL character, trimmed (also after the cut), at most 2000 characters. */
+export const cleanText = (text: string): string => Array.from(text.replaceAll("\u0000", "").trim()).slice(0, MAX_TEXT).join("").trimEnd();
 
 export const SLOW_TURN = "The assistant took too long to answer. Nothing was changed; please send your message again.";
 

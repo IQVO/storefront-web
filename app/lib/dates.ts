@@ -31,8 +31,25 @@ const isDateOnly = (iso: string) => DATE_ONLY.test(iso);
 // ICU builds differ on the space before AM/PM (U+202F or U+00A0); one plain space keeps server and browser text equal.
 const plain = (s: string) => s.replace(/[\u202f\u00a0]/g, " ");
 
+// An Intl.DateTimeFormat holds native ICU state (~15 KB) that V8 frees only when the JS wrapper is collected, and the
+// collector does not see it: building one per call grew the process to GBs under a property test (and costs ~50x a
+// cached lookup). A formatter is immutable and its output depends only on (options, zone), so one per pair is reused.
+// Bounded (oldest dropped first, ~60 MB worst case) because a zone name from the BFF is untrusted: letter-case variants
+// of one zone ("america/chicago") are distinct names. The bound must exceed the legitimate key space (8 option shapes x
+// ~420 IANA zones = ~3400): a smaller one thrashes and brings the per-call construction back.
+const FORMATTER_CACHE_MAX = 4096;
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
 function formatter(iso: string, opts: Intl.DateTimeFormatOptions, timeZone?: string | null): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat(LOCALE, { ...opts, timeZone: isDateOnly(iso) ? FALLBACK_TIME_ZONE : zoneFor(timeZone) });
+  const zone = isDateOnly(iso) ? FALLBACK_TIME_ZONE : zoneFor(timeZone);
+  const key = `${zone}|${JSON.stringify(opts)}`;
+  let f = formatters.get(key);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat(LOCALE, { ...opts, timeZone: zone });
+    if (formatters.size >= FORMATTER_CACHE_MAX) formatters.delete(formatters.keys().next().value as string);
+    formatters.set(key, f);
+  }
+  return f;
 }
 
 function fmt(iso: string, opts: Intl.DateTimeFormatOptions, timeZone?: string | null): string {

@@ -63,7 +63,17 @@ describe("independence from the runtime's zone", () => {
     else process.env["TZ"] = saved;
   });
 
-  it("renders the same text whatever zone the server or browser runs in", () => {
+  // Setting TZ re-zones Intl only in a process's main thread: in a worker thread (StrykerJS's vitest runner runs
+  // the tests in threads) the zone stays put, so the test cannot run there. `npm test` (forks) always runs it.
+  const canSetTz = (() => {
+    process.env["TZ"] = "Asia/Tokyo";
+    const ok = new Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo";
+    if (saved === undefined) delete process.env["TZ"];
+    else process.env["TZ"] = saved;
+    return ok;
+  })();
+
+  it.skipIf(!canSetTz && process.env["STRYKER_MUTATOR_WORKER"] !== undefined)("renders the same text whatever zone the server or browser runs in", () => {
     const seen = new Set<string>();
     for (const tz of ["Asia/Tokyo", "Pacific/Honolulu", "UTC"]) {
       process.env["TZ"] = tz;
@@ -71,5 +81,22 @@ describe("independence from the runtime's zone", () => {
       seen.add([arriving(EARLIEST, LATEST, CHICAGO), arriving(EARLIEST, LATEST), formatPlaced(EARLIEST)].join("|"));
     }
     expect([...seen]).toEqual(["Arriving Saturday, Oct 31, 9 AM – 9 PM|Arriving Oct 31 – Nov 1|Oct 31, 2026"]);
+  });
+});
+
+describe("formatter reuse", () => {
+  it("gives the same text as a fresh formatter, also after the cache evicted it (many distinct zone spellings)", () => {
+    const zone = "America/Argentina/Buenos_Aires";
+    const expected = formatLongDay(EARLIEST, zone);
+    // Intl accepts any letter case of a zone name, so each spelling is a distinct cache key: far more than the cache holds.
+    const spellings = Array.from({ length: 5000 }, (_, bits) => {
+      let letter = 0; // flip the case of the first 13 letters by the bits of the counter (2^13 = 8192 spellings)
+      return [...zone].map((c) => (/[a-z]/i.test(c) && letter++ < 13 && bits & (1 << (letter - 1)) ? c.toUpperCase() : c.toLowerCase())).join("");
+    });
+    const distinct = new Set(spellings);
+    expect(distinct.size).toBeGreaterThan(4096);
+    for (const z of distinct) expect(formatLongDay(EARLIEST, z)).toBe(expected);
+    expect(formatLongDay(EARLIEST, zone)).toBe(expected);
+    expect(new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: zone }).format(new Date(EARLIEST))).toBe(expected);
   });
 });

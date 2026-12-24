@@ -18,6 +18,16 @@ describe("postalPrefixOf: the network destination is the first 3 characters of t
   });
 });
 
+describe("cleanZip is stable (regression: property-based counterexample)", () => {
+  it("does not leave a trailing space when the 10-character cut lands on one, so the cookie round-trips", () => {
+    // Shrunk counterexample: the cut after "AAAAAAAAA" left "AAAAAAAAA " and reading the cookie back trimmed it.
+    expect(cleanZip("AAAAAAAAA A")).toBe("AAAAAAAAA");
+    expect(cleanZip(cleanZip("AAAAAAAAA A"))).toBe("AAAAAAAAA");
+    const d = destinationOf("AAAAAAAAA A");
+    expect(readDestination(destinationCookie(d!).split(";")[0])).toEqual(d);
+  });
+});
+
 describe("destination cookie", () => {
   it("keeps only the typed ZIP and its prefix", () => {
     const d = destinationOf("78701");
