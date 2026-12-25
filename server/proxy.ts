@@ -1,6 +1,7 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { traceUpstream } from "./observe.ts";
 
 // Hop-by-hop headers, plus the client-address headers this proxy sets itself (never relayed from the browser).
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer", "host"]);
@@ -78,11 +79,13 @@ export function proxyToBff(bffUrl: string, req: IncomingMessage, res: ServerResp
   const headers: Record<string, string | string[] | undefined> = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP.has(k) && !CLIENT_ADDRESS.has(k)));
   const client = clientAddress(req.headers["x-forwarded-for"], req.socket.remoteAddress);
   if (client) headers["x-forwarded-for"] = client;
+  const finish = traceUpstream(req.method, base, incoming.pathname, headers);
   const doRequest = base.protocol === "https:" ? httpsRequest : httpRequest;
   const up = doRequest(base, { method: req.method, path: `${incoming.pathname}${incoming.search}`, headers }, (r) => {
     const out = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !HOP.has(k)));
     res.writeHead(r.statusCode ?? 502, out);
     r.pipe(res);
+    r.once("close", () => finish(r.statusCode));
   });
   let timedOut = false;
   up.setTimeout(upstreamTimeoutMs(req.method, incoming.pathname, limits), () => {
@@ -90,6 +93,7 @@ export function proxyToBff(bffUrl: string, req: IncomingMessage, res: ServerResp
     up.destroy(new Error("upstream timeout"));
   });
   up.on("error", () => {
+    finish();
     if (res.headersSent) res.destroy();
     else if (timedOut) problem(res, 504, "gateway-timeout", "The store took too long to answer");
     else problem(res, 503, "upstream-unavailable", "The store is temporarily unavailable");
